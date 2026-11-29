@@ -348,34 +348,41 @@ export interface VisualBeat {
   shot_type?: string;
   camera_angle?: string;
   focal_point?: string;
-  entity_bindings?: EntityBindings | null;
-  transition_from_previous?: BeatTransition;
+  image_prompt?: string;
+  final_prompt?: string;
   image_strategy?: ImageStrategy;
   source_image_id?: string | null;
+  entity_bindings?: EntityBindings | null;
+  transition_from_previous?: BeatTransition;
+  camera?: Record<string, unknown> | null;
+  character_state?: Record<string, unknown> | null;
+  environment_state_override?: string | null;
+  continuity_intent?: string;
+  foley_cues?: unknown[];
   [key: string]: unknown;
 }
 
 export interface StoryboardScene {
   index: number;
   narration: string;
-  image_prompt: string;
-  shot_type: string;
   est_seconds: number;
   visual_intent: VisualIntent;
-  visual_technique?: VisualTechnique;
   visual_purpose?: string;
-  camera_angle?: string;
-  focal_point?: string;
   environment?: string;
   uses_anchor?: boolean;
   entity_bindings?: EntityBindings | null;
   transition_from_previous?: BeatTransition;
-  final_prompt?: string;
   animation?: Record<string, unknown> | null;
   visual_beats?: VisualBeat[];
   start_time?: number | null;
   end_time?: number | null;
   duration_seconds?: number | null;
+  image_prompt?: string;
+  shot_type?: string;
+  camera_angle?: string;
+  focal_point?: string;
+  visual_technique?: VisualTechnique;
+  final_prompt?: string;
   [key: string]: unknown;
 }
 
@@ -399,6 +406,7 @@ export interface StoryboardMeta {
   task?: string;
   input_tokens?: number;
   output_tokens?: number;
+  last_attempt_output_tokens?: number;
   reasoning_tokens?: number;
   latency_seconds?: number;
   attempts?: number;
@@ -414,6 +422,10 @@ export interface StoryboardStepOutput {
 
 export interface ImageItem {
   index: number;
+  id?: string;
+  beat_id?: string;
+  order?: number;
+  source_image_id?: string | null;
   status: "ok" | "failed" | string;
   file?: string | null;
   prompt: string;
@@ -910,6 +922,7 @@ export interface EntityBindings {
   object_ids?: string[];
   machine_ids?: string[];
   concept_id?: string | null;
+  [key: string]: unknown;
 }
 
 export interface CameraDirection {

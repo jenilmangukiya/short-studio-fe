@@ -2,6 +2,7 @@ import type {
   BeatTelemetryInfo,
   BeatTransition,
   EntityBindings,
+  ImageItem,
   ImageStrategy,
   RenderAnimationItem,
   RenderData,
@@ -28,6 +29,8 @@ export interface ValidatedStoryboard {
   scenes: StoryboardScene[];
   total_seconds: number;
   warnings: string[];
+  validationErrors?: string[];
+  isValid?: boolean;
   meta?: StoryboardMeta;
   subject_anchor?: string;
   environment_anchor?: string;
@@ -57,6 +60,13 @@ const KNOWN_BEAT_KEYS = new Set([
   "focal_point",
   "image_strategy",
   "source_image_id",
+  "image_prompt",
+  "final_prompt",
+  "camera",
+  "character_state",
+  "environment_state_override",
+  "continuity_intent",
+  "foley_cues",
 ]);
 
 /**
@@ -90,7 +100,7 @@ export function parseVisualBeat(
     order = Number(b.order);
   }
 
-  const id = typeof b.id === "string" && b.id.trim() ? b.id.trim() : `beat_${order}`;
+  const id = typeof b.id === "string" && b.id.trim() ? b.id.trim() : "";
   const scene_id =
     typeof b.scene_id === "string"
       ? b.scene_id
@@ -167,6 +177,26 @@ export function parseVisualBeat(
     typeof b.image_strategy === "string" ? (b.image_strategy as ImageStrategy) : undefined;
   const source_image_id =
     typeof b.source_image_id === "string" ? b.source_image_id : b.source_image_id === null ? null : undefined;
+  const image_prompt =
+    typeof b.image_prompt === "string"
+      ? b.image_prompt
+      : typeof b.visual_description === "string" && b.visual_description
+      ? b.visual_description
+      : undefined;
+  const final_prompt = typeof b.final_prompt === "string" ? b.final_prompt : undefined;
+  const camera =
+    b.camera && typeof b.camera === "object" && !Array.isArray(b.camera)
+      ? (b.camera as Record<string, unknown>)
+      : undefined;
+  const character_state =
+    b.character_state && typeof b.character_state === "object" && !Array.isArray(b.character_state)
+      ? (b.character_state as Record<string, unknown>)
+      : undefined;
+  const environment_state_override =
+    typeof b.environment_state_override === "string" ? b.environment_state_override : undefined;
+  const continuity_intent =
+    typeof b.continuity_intent === "string" ? b.continuity_intent : undefined;
+  const foley_cues = Array.isArray(b.foley_cues) ? b.foley_cues : undefined;
 
   return {
     ...extraBeatFields,
@@ -189,8 +219,15 @@ export function parseVisualBeat(
     ...(shot_type !== undefined && { shot_type }),
     ...(camera_angle !== undefined && { camera_angle }),
     ...(focal_point !== undefined && { focal_point }),
+    ...(image_prompt !== undefined && { image_prompt }),
+    ...(final_prompt !== undefined && { final_prompt }),
     ...(image_strategy !== undefined && { image_strategy }),
     ...(source_image_id !== undefined && { source_image_id }),
+    ...(camera !== undefined && { camera }),
+    ...(character_state !== undefined && { character_state }),
+    ...(environment_state_override !== undefined && { environment_state_override }),
+    ...(continuity_intent !== undefined && { continuity_intent }),
+    ...(foley_cues !== undefined && { foley_cues }),
   };
 }
 
@@ -240,15 +277,32 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
     return null;
   }
 
+  const validationErrors: string[] = [];
   const validScenes: StoryboardScene[] = [];
+
   for (let i = 0; i < sb.scenes.length; i++) {
     const raw = sb.scenes[i];
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    let idx = i + 1;
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const item = raw as Record<string, unknown>;
+      if (typeof item.index === "number" && Number.isFinite(item.index)) {
+        idx = item.index;
+      } else if (typeof item.index === "string" && !isNaN(Number(item.index))) {
+        idx = Number(item.index);
+      }
+    }
+
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      validationErrors.push(`Scene ${idx}: Malformed scene entry (expected an object)`);
+      continue;
+    }
     const item = raw as Record<string, unknown>;
 
     const narration = typeof item.narration === "string" ? item.narration : null;
-    const image_prompt = typeof item.image_prompt === "string" ? item.image_prompt : null;
-    const shot_type = typeof item.shot_type === "string" ? item.shot_type : null;
+    if (narration === null || !narration.trim()) {
+      validationErrors.push(`Scene ${idx}: Missing or empty narration`);
+    }
+
     const rawIntent = typeof item.visual_intent === "string" ? item.visual_intent.trim().toLowerCase() : undefined;
     const visual_intent: VisualIntent =
       rawIntent && isValidVisualIntent(rawIntent) ? rawIntent : "environmental_context";
@@ -261,24 +315,68 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
     const transition_from_previous: BeatTransition | undefined =
       rawTransition && isValidBeatTransition(rawTransition) ? rawTransition : undefined;
 
-    const estSec =
+    // Strict validation of visual_beats: no silent filtering or beat synthesis
+    const parsedBeats: VisualBeat[] = [];
+    if (item.visual_beats === undefined || item.visual_beats === null) {
+      validationErrors.push(`Scene ${idx}: Missing visual_beats array`);
+    } else if (!Array.isArray(item.visual_beats)) {
+      validationErrors.push(`Scene ${idx}: visual_beats must be an array`);
+    } else if (item.visual_beats.length === 0) {
+      validationErrors.push(`Scene ${idx}: visual_beats array is empty (at least one visual beat is required per scene)`);
+    } else {
+      for (let bIdx = 0; bIdx < item.visual_beats.length; bIdx++) {
+        const rawB = item.visual_beats[bIdx];
+        if (!rawB || typeof rawB !== "object" || Array.isArray(rawB)) {
+          validationErrors.push(`Scene ${idx}, Beat #${bIdx + 1}: Malformed beat entry (expected an object)`);
+          continue;
+        }
+        const b = rawB as Record<string, unknown>;
+        const bId = typeof b.id === "string" ? b.id.trim() : "";
+        if (!bId) {
+          validationErrors.push(`Scene ${idx}, Beat #${bIdx + 1}: Malformed beat entry (missing or empty beat id)`);
+        }
+        const bDesc = typeof b.visual_description === "string"
+          ? b.visual_description.trim()
+          : (typeof b.image_prompt === "string" ? b.image_prompt.trim() : "");
+        if (!bDesc) {
+          validationErrors.push(`Scene ${idx}, Beat #${bIdx + 1}${bId ? ` (${bId})` : ""}: Missing visual description or prompt`);
+        }
+
+        const beatObj = parseVisualBeat(rawB, bIdx + 1, visual_intent, scene_visual_technique);
+        if (beatObj) {
+          parsedBeats.push(beatObj);
+        }
+      }
+    }
+
+    let estSec =
       typeof item.est_seconds === "number" && Number.isFinite(item.est_seconds) && item.est_seconds >= 0
         ? item.est_seconds
         : null;
 
-    let idx = i + 1;
-    if (typeof item.index === "number" && Number.isFinite(item.index)) {
-      idx = item.index;
-    } else if (typeof item.index === "string" && !isNaN(Number(item.index))) {
-      idx = Number(item.index);
+    if (estSec === null && parsedBeats.length > 0) {
+      const beatSecSum = parsedBeats.reduce((sum, b) => {
+        return (
+          sum +
+          (typeof b.duration_seconds === "number" && Number.isFinite(b.duration_seconds) && b.duration_seconds > 0
+            ? b.duration_seconds
+            : 0)
+        );
+      }, 0);
+      if (beatSecSum > 0) {
+        estSec = beatSecSum;
+      }
     }
 
-    // Skip scenes with missing or invalid required fields
-    if (narration === null || image_prompt === null || shot_type === null || estSec === null) {
+    // Skip scenes with missing or invalid narration or duration
+    if (narration === null || estSec === null) {
       continue;
     }
 
-    // Preserve all existing scene properties, only overriding validated/normalized fields
+    const image_prompt = typeof item.image_prompt === "string" ? item.image_prompt : undefined;
+    const shot_type = typeof item.shot_type === "string" ? item.shot_type : undefined;
+
+    // Preserve all existing scene properties
     const extraFields: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(item)) {
       if (
@@ -300,18 +398,14 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
       ...extraFields,
       index: idx,
       narration,
-      image_prompt,
-      shot_type,
       est_seconds: estSec,
       visual_intent,
+      ...(image_prompt !== undefined && { image_prompt }),
+      ...(shot_type !== undefined && { shot_type }),
       ...(scene_visual_technique !== undefined && { visual_technique: scene_visual_technique }),
       ...(transition_from_previous !== undefined && { transition_from_previous }),
+      ...(item.visual_beats !== undefined && { visual_beats: parsedBeats }),
     };
-
-    const parsedBeats = parseVisualBeats(item.visual_beats, visual_intent, scene_visual_technique);
-    if (parsedBeats !== undefined) {
-      scene.visual_beats = parsedBeats;
-    }
 
     validScenes.push(scene);
   }
@@ -375,6 +469,8 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
     scenes: validScenes,
     total_seconds: totalSeconds,
     warnings,
+    validationErrors,
+    isValid: validationErrors.length === 0,
     meta,
     ...(subject_anchor !== undefined && { subject_anchor }),
     ...(environment_anchor !== undefined && { environment_anchor }),
@@ -417,6 +513,96 @@ export function updateSceneInList(
       };
     }
     return s;
+  });
+}
+
+/**
+ * Immutably updates a specific visual beat within a scene, modifying only the specified beat fields
+ * and preserving all sibling beats, exact beat identity, beat ordering, and all shared scene properties.
+ */
+export function updateBeatInScene(
+  scenes: StoryboardScene[],
+  sceneIndex: number,
+  beatIdOrOrder: string | number,
+  updates: {
+    narration_text?: string;
+    visual_description?: string;
+    image_prompt?: string;
+    final_prompt?: string;
+    shot_type?: string;
+    camera_angle?: string;
+    focal_point?: string;
+    visual_intent?: VisualIntent;
+    visual_technique?: VisualTechnique;
+    transition_from_previous?: BeatTransition;
+    image_strategy?: ImageStrategy;
+    source_image_id?: string | null;
+    [key: string]: unknown;
+  }
+): StoryboardScene[] {
+  return scenes.map((scene) => {
+    if (scene.index !== sceneIndex || !scene.visual_beats) {
+      return scene;
+    }
+
+    const updatedBeats = scene.visual_beats.map((beat) => {
+      const matches =
+        typeof beatIdOrOrder === "string"
+          ? beat.id === beatIdOrOrder || String(beat.order) === beatIdOrOrder
+          : beat.order === beatIdOrOrder;
+
+      if (!matches) {
+        return beat;
+      }
+
+      return {
+        ...beat,
+        ...(updates.narration_text !== undefined && {
+          narration_text: updates.narration_text.trim(),
+        }),
+        ...(updates.visual_description !== undefined && {
+          visual_description: updates.visual_description.trim(),
+        }),
+        ...(updates.image_prompt !== undefined && {
+          image_prompt: updates.image_prompt.trim(),
+        }),
+        ...(updates.final_prompt !== undefined && {
+          final_prompt: updates.final_prompt.trim(),
+        }),
+        ...(updates.shot_type !== undefined && {
+          shot_type: updates.shot_type.trim() || beat.shot_type,
+        }),
+        ...(updates.camera_angle !== undefined && {
+          camera_angle: updates.camera_angle.trim() || beat.camera_angle,
+        }),
+        ...(updates.focal_point !== undefined && {
+          focal_point: updates.focal_point.trim() || beat.focal_point,
+        }),
+        ...(updates.visual_intent !== undefined &&
+          isValidVisualIntent(updates.visual_intent) && {
+            visual_intent: updates.visual_intent,
+          }),
+        ...(updates.visual_technique !== undefined &&
+          isValidVisualTechnique(updates.visual_technique) && {
+            visual_technique: updates.visual_technique,
+          }),
+        ...(updates.transition_from_previous !== undefined &&
+          isValidBeatTransition(updates.transition_from_previous) && {
+            transition_from_previous: updates.transition_from_previous,
+          }),
+        ...(updates.image_strategy !== undefined && {
+          image_strategy: updates.image_strategy,
+        }),
+        ...(updates.source_image_id !== undefined && {
+          source_image_id: updates.source_image_id,
+        }),
+      };
+    });
+
+    return {
+      ...scene,
+      visual_beats: updatedBeats,
+    };
   });
 }
 
@@ -615,12 +801,20 @@ export interface BeatImageSourceResult {
   status: BeatImageSourceStatus;
   /** Resolved scene index (1-based) to fetch from /api/videos/{videoId}/images/{sceneIndex}, or null if not applicable */
   resolvedSceneIndex: number | null;
-  /** Human-readable label for the image source (e.g. "Scene Image", "Previous Beat Image", "New Image") */
+  /** Exact beat identifier or null if scene-level */
+  resolvedBeatId?: string | null;
+  /** Relative file path of the image asset */
+  file?: string | null;
+  /** Human-readable label for the image source (e.g. "Scene Image", "Previous Beat Image", "New Image", "Beat Image") */
   sourceLabel: string;
   /** Whether the underlying image asset is actually available/ready */
   isAvailable: boolean;
   /** Descriptive message for placeholders, fallbacks, or tooltips */
   description?: string;
+  /** Whether this beat explicitly reuses an earlier image */
+  isReused?: boolean;
+  /** Source image id or index if reused */
+  sourceImageId?: string | null;
 }
 
 export interface ResolveBeatImageSourceParams {
@@ -641,17 +835,22 @@ export interface ResolveBeatImageSourceParams {
    * Optional mapping of distinct beat image assets (if backend provides per-beat images).
    */
   beatImageMap?: Record<string, string | number>;
+  /**
+   * Canonical images step output items (from Phase 1E backend, each item has beat identity and reuse info).
+   */
+  imageItems?: ImageItem[];
 }
 
 /**
  * Resolves the image source for an individual visual beat according to the backend contract.
  *
  * Rules:
+ * - Exact beat match in imageItems (by beat.id / it.beat_id / it.id, or (sceneIndex, order)):
+ *   uses the exact beat image item.
+ * - Explicit reuse via source_image_id: resolves to the referenced source image.
  * - reuse_scene_image (or default): uses parent scene index, labeled "Scene Image".
  * - reuse_previous_image: uses previous beat's image index (or explicit numeric source_image_id).
- *   If unresolvable (e.g. first beat), marks as unavailable. Labeled "Previous Beat Image".
- * - new_image: only available if a distinct beat asset exists in beatImageMap.
- *   Otherwise, returns "new_image_required" placeholder. Never displays parent scene image as a new image!
+ * - new_image: only available if a distinct beat asset exists in imageItems or beatImageMap.
  */
 export function resolveBeatImageSource({
   beat,
@@ -659,15 +858,124 @@ export function resolveBeatImageSource({
   previousBeatImageIndex,
   availableImageIndices,
   beatImageMap,
+  imageItems,
 }: ResolveBeatImageSourceParams): BeatImageSourceResult {
   const normStrategy = String(beat.image_strategy || "reuse_scene_image").toLowerCase().trim();
+
   const availableSet = availableImageIndices
     ? availableImageIndices instanceof Set
       ? availableImageIndices
       : new Set(availableImageIndices)
     : null;
 
-  // 1. Explicit distinct beat asset in beatImageMap (if backend provides per-beat image)
+  // 1. Explicit reuse via source_image_id matching imageItems
+  if (beat.source_image_id && imageItems && imageItems.length > 0) {
+    const srcId = String(beat.source_image_id).trim();
+    const foundSrc = imageItems.find(
+      (it) =>
+        (it.id && it.id === srcId) ||
+        (it.beat_id && it.beat_id === srcId) ||
+        (Number.isFinite(Number(srcId)) && it.index === Number(srcId))
+    );
+    if (foundSrc && foundSrc.status === "ok" && foundSrc.file) {
+      return {
+        status: "previous_image",
+        resolvedSceneIndex: foundSrc.index,
+        resolvedBeatId: foundSrc.beat_id || foundSrc.id || srcId,
+        file: foundSrc.file,
+        sourceLabel: "Reused Image",
+        isAvailable: true,
+        isReused: true,
+        sourceImageId: srcId,
+        description: `Reused from ${srcId}`,
+      };
+    } else {
+      return {
+        status: "unavailable",
+        resolvedSceneIndex: foundSrc ? foundSrc.index : null,
+        resolvedBeatId: foundSrc ? (foundSrc.beat_id || foundSrc.id || srcId) : srcId,
+        sourceLabel: "Reused Image",
+        isAvailable: false,
+        isReused: true,
+        sourceImageId: srcId,
+        description: `Reused image ${srcId} unavailable`,
+      };
+    }
+  }
+
+  // 2. Exact beat identity in imageItems (matching beat.id or it.beat_id, or (sceneIndex, order))
+  if (imageItems && imageItems.length > 0) {
+    const foundBeatImg = imageItems.find(
+      (it) => (beat.id && it.id && it.id === beat.id) || (beat.id && it.beat_id && it.beat_id === beat.id)
+    );
+    if (foundBeatImg) {
+      if (foundBeatImg.status === "ok" && foundBeatImg.file) {
+        return {
+          status: foundBeatImg.reused ? "previous_image" : "new_image_available",
+          resolvedSceneIndex: foundBeatImg.index,
+          resolvedBeatId: foundBeatImg.beat_id || foundBeatImg.id || beat.id,
+          file: foundBeatImg.file,
+          sourceLabel: foundBeatImg.reused ? "Reused Image" : "Beat Image",
+          isAvailable: true,
+          isReused: Boolean(foundBeatImg.reused),
+          sourceImageId: foundBeatImg.source_image_id ?? beat.source_image_id ?? null,
+          description: foundBeatImg.reused
+            ? `Reused from ${foundBeatImg.source_image_id || beat.source_image_id || "previous"}`
+            : `Beat ${beat.id} image`,
+        };
+      }
+      return {
+        status: "unavailable",
+        resolvedSceneIndex: foundBeatImg.index,
+        resolvedBeatId: foundBeatImg.beat_id || foundBeatImg.id || beat.id,
+        sourceLabel: "Beat Image",
+        isAvailable: false,
+        description: `Beat ${beat.id} image unavailable`,
+      };
+    }
+
+    // Match by (sceneIndex, order) if id didn't match directly
+    const foundByOrder = imageItems.find(
+      (it) => it.index === sceneIndex && it.order === beat.order
+    );
+    if (foundByOrder) {
+      if (foundByOrder.status === "ok" && foundByOrder.file) {
+        return {
+          status: foundByOrder.reused ? "previous_image" : "new_image_available",
+          resolvedSceneIndex: foundByOrder.index,
+          resolvedBeatId: foundByOrder.beat_id || foundByOrder.id || beat.id,
+          file: foundByOrder.file,
+          sourceLabel: foundByOrder.reused ? "Reused Image" : "Beat Image",
+          isAvailable: true,
+          isReused: Boolean(foundByOrder.reused),
+          sourceImageId: foundByOrder.source_image_id ?? beat.source_image_id ?? null,
+          description: foundByOrder.reused
+            ? `Reused from ${foundByOrder.source_image_id || beat.source_image_id || "previous"}`
+            : `Beat #${beat.order} image`,
+        };
+      }
+      return {
+        status: "unavailable",
+        resolvedSceneIndex: foundByOrder.index,
+        resolvedBeatId: foundByOrder.beat_id || foundByOrder.id || beat.id,
+        sourceLabel: "Beat Image",
+        isAvailable: false,
+        description: `Beat #${beat.order} image unavailable`,
+      };
+    }
+
+    // When imageItems is provided, NEVER fall back to another beat's image or scene anchor!
+    return {
+      status: "unavailable",
+      resolvedSceneIndex: null,
+      resolvedBeatId: beat.id || null,
+      sourceLabel: "Beat Image",
+      isAvailable: false,
+      description: `Image for beat ${beat.id || beat.order} is not ready`,
+    };
+  }
+
+  // 3. Fallback when imageItems is NOT provided (e.g. storyboard view before image generation)
   if (beat.id && beatImageMap && beatImageMap[beat.id]) {
     const mapped = beatImageMap[beat.id];
     const mappedIdx = typeof mapped === "number" ? mapped : parseInt(String(mapped), 10);
@@ -675,26 +983,26 @@ export function resolveBeatImageSource({
     return {
       status: "new_image_available",
       resolvedSceneIndex: resolvedIdx,
+      resolvedBeatId: beat.id,
       sourceLabel: "New Image",
       isAvailable: true,
       description: "Beat-specific image",
     };
   }
 
-  // 2. Strategy: new_image
+  // 4. Strategy: new_image
   if (normStrategy === "new_image") {
-    // Current backend only generates scene-level images. A new image has not been generated for this beat.
-    // Never display the parent scene image as a new image!
     return {
       status: "new_image_required",
       resolvedSceneIndex: null,
+      resolvedBeatId: beat.id || null,
       sourceLabel: "New Image",
       isAvailable: false,
       description: "New image required",
     };
   }
 
-  // 3. Strategy: reuse_previous_image
+  // 5. Strategy: reuse_previous_image
   if (normStrategy === "reuse_previous_image") {
     let candidateIndex: number | null = null;
     if (
@@ -714,6 +1022,7 @@ export function resolveBeatImageSource({
       return {
         status: "unavailable",
         resolvedSceneIndex: null,
+        resolvedBeatId: beat.id || null,
         sourceLabel: "Previous Beat Image",
         isAvailable: false,
         description: "Previous beat image unavailable",
@@ -724,19 +1033,23 @@ export function resolveBeatImageSource({
     return {
       status: "previous_image",
       resolvedSceneIndex: candidateIndex,
+      resolvedBeatId: beat.id || null,
       sourceLabel: "Previous Beat Image",
       isAvailable,
+      isReused: true,
+      sourceImageId: String(candidateIndex),
       description: isAvailable
         ? `Reused from Scene ${candidateIndex}`
         : `Previous image (Scene ${candidateIndex}) not ready`,
     };
   }
 
-  // 4. Strategy: reuse_scene_image (or default/legacy)
+  // 6. Strategy: reuse_scene_image (or default/legacy)
   const isAvailable = availableSet ? availableSet.has(sceneIndex) : true;
   return {
     status: "scene_image",
     resolvedSceneIndex: sceneIndex,
+    resolvedBeatId: beat.id || null,
     sourceLabel: "Scene Image",
     isAvailable,
     description: isAvailable
@@ -755,6 +1068,7 @@ export function resolveStoryboardBeatImages(
   options?: {
     availableImageIndices?: Set<number> | number[];
     beatImageMap?: Record<string, string | number>;
+    imageItems?: ImageItem[];
   }
 ): Map<string, BeatImageSourceResult> {
   const result = new Map<string, BeatImageSourceResult>();
@@ -770,6 +1084,7 @@ export function resolveStoryboardBeatImages(
         previousBeatImageIndex: lastResolvedImageIndex,
         availableImageIndices: options?.availableImageIndices,
         beatImageMap: options?.beatImageMap,
+        imageItems: options?.imageItems,
       });
 
       result.set(beatKey, resolved);

@@ -232,7 +232,7 @@ export function RenderOutputView({
               Codec & Scenes
             </span>
             <span className="font-semibold text-slate-800 truncate block">
-              {codec} {scenesCount ? `(${scenesCount} scenes)` : ""}
+              {codec} {render.beats_rendered ? `(${render.beats_rendered} beats)` : scenesCount ? `(${scenesCount} scenes)` : ""}
             </span>
           </div>
         </div>

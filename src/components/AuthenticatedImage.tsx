@@ -10,7 +10,8 @@ export { objectUrlRegistry, ObjectUrlRegistry };
 
 export interface UseAuthenticatedImageOptions {
   videoId: string;
-  sceneIndex: number;
+  beatId?: string;
+  sceneIndex?: number;
   promptHash?: string;
   enabled?: boolean;
   retry?: number | boolean;
@@ -18,8 +19,8 @@ export interface UseAuthenticatedImageOptions {
 }
 
 /**
- * Reusable hook to fetch a bearer-token authenticated scene image as a Blob,
- * convert it into a local object URL, and automatically revoke the URL when
+ * Reusable hook to fetch a bearer-token authenticated image (beat image or legacy scene image)
+ * as a Blob, convert it into a local object URL, and automatically revoke the URL when
  * the component unmounts or the blob changes.
  *
  * TanStack Query caches the Blob across multiple components (e.g. grid card + preview modal)
@@ -27,6 +28,7 @@ export interface UseAuthenticatedImageOptions {
  */
 export function useAuthenticatedImage({
   videoId,
+  beatId,
   sceneIndex,
   promptHash,
   enabled = true,
@@ -46,15 +48,29 @@ export function useAuthenticatedImage({
   );
 
   const effectiveIsStale = Boolean(isStale || isRegistryStale);
+  const cleanBeatId = beatId?.trim();
+  const hasBeatId = Boolean(cleanBeatId);
+  const hasSceneIndex = sceneIndex !== undefined;
 
-  const query = useQuery({
+  const sceneQuery = useQuery({
     queryKey: ["scene-image", videoId, sceneIndex, promptHash, invalidationVersion],
-    queryFn: ({ signal }) => api.videos.getSceneImageBlob(videoId, sceneIndex, signal),
-    enabled: Boolean(videoId && sceneIndex !== undefined && enabled && !effectiveIsStale),
+    queryFn: ({ signal }) => api.videos.getSceneImageBlob(videoId, sceneIndex ?? 1, signal),
+    enabled: Boolean(videoId && !hasBeatId && hasSceneIndex && enabled && !effectiveIsStale),
     staleTime: 1000 * 60 * 60, // 1 hour (same hash is immutable)
     gcTime: 1000 * 60 * 60 * 2, // 2 hours
     retry: retry ?? 1,
   });
+
+  const beatQuery = useQuery({
+    queryKey: ["beat-image", videoId, cleanBeatId, promptHash, invalidationVersion],
+    queryFn: ({ signal }) => api.videos.getBeatImageBlob(videoId, cleanBeatId!, signal),
+    enabled: Boolean(videoId && hasBeatId && enabled && !effectiveIsStale),
+    staleTime: 1000 * 60 * 60, // 1 hour (same hash is immutable)
+    gcTime: 1000 * 60 * 60 * 2, // 2 hours
+    retry: retry ?? 1,
+  });
+
+  const query = hasBeatId ? beatQuery : sceneQuery;
 
   const blob = effectiveIsStale ? undefined : query.data;
 
@@ -83,7 +99,8 @@ export function useAuthenticatedImage({
 
 export interface AuthenticatedImageProps {
   videoId: string;
-  sceneIndex: number;
+  beatId?: string;
+  sceneIndex?: number;
   promptHash?: string;
   status?: string;
   hasFile?: boolean;
@@ -130,6 +147,7 @@ function DisplayImg({
 
 export function AuthenticatedImage({
   videoId,
+  beatId,
   sceneIndex,
   promptHash,
   status = "ok",
@@ -145,6 +163,7 @@ export function AuthenticatedImage({
   const { imageUrl, isLoading, isError, error, refetch, isStale: effectiveIsStale } =
     useAuthenticatedImage({
       videoId,
+      beatId,
       sceneIndex,
       promptHash,
       enabled: status === "ok" && hasFile && !isStale,
@@ -153,6 +172,7 @@ export function AuthenticatedImage({
 
   const isOk = status === "ok" && hasFile && !effectiveIsStale;
   const isFailed = status === "failed" && !effectiveIsStale;
+  const itemLabel = beatId ? `Beat ${beatId}` : sceneIndex !== undefined ? `Scene ${sceneIndex}` : "Image";
 
   return (
     <div
@@ -190,7 +210,7 @@ export function AuthenticatedImage({
         <div className="absolute inset-0 flex flex-col items-center justify-center p-3 text-center bg-slate-800 text-slate-400">
           <span className="text-2xl mb-1 opacity-50">🖼️</span>
           <span className="text-[11px] font-medium text-slate-300">Image not ready</span>
-          <span className="text-[10px] text-slate-500 mt-0.5">Scene {sceneIndex}</span>
+          <span className="text-[10px] text-slate-500 mt-0.5">{itemLabel}</span>
         </div>
       )}
 
@@ -198,7 +218,7 @@ export function AuthenticatedImage({
       {!effectiveIsStale && isOk && isLoading && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900 text-slate-400 animate-pulse">
           <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent mb-2" />
-          <span className="text-[11px] font-medium text-slate-300">Loading scene {sceneIndex}...</span>
+          <span className="text-[11px] font-medium text-slate-300">Loading {itemLabel.toLowerCase()}...</span>
         </div>
       )}
 

@@ -102,10 +102,24 @@ function parseAndValidateImages(output: unknown): ValidatedImagesOutput | null {
         ? it.total_tokens
         : null;
 
+    const id = typeof it.id === "string" ? it.id : undefined;
+    const beat_id = typeof it.beat_id === "string" ? it.beat_id : undefined;
+    const order = typeof it.order === "number" && Number.isFinite(it.order) ? it.order : undefined;
+    const source_image_id =
+      typeof it.source_image_id === "string"
+        ? it.source_image_id
+        : it.source_image_id === null
+        ? null
+        : undefined;
+
     const error = typeof it.error === "string" ? it.error : null;
 
     validItems.push({
       index: idx,
+      id,
+      beat_id,
+      order,
+      source_image_id,
       status,
       file,
       prompt,
@@ -232,56 +246,78 @@ export function ImagesOutputView({
   };
 
   // Build combined display list:
-  // If storyboard scenes are known and step is running or has fewer items,
-  // we can display upcoming/in-progress scenes as well!
+  // Each generated item corresponds to a specific visual shot / beat (or scene).
   interface DisplayScene {
     item?: ImageItem;
     storyboardScene?: StoryboardScene;
+    matchingBeat?: StoryboardScene["visual_beats"] extends (infer U)[] | undefined ? U : never;
     index: number;
+    key: string;
     isGenerating?: boolean;
     isPending?: boolean;
   }
 
   const displayList: DisplayScene[] = [];
-  const itemsMap = new Map<number, ImageItem>();
-  for (const it of items) {
-    itemsMap.set(it.index, it);
-  }
 
-  if (storyboardScenes && storyboardScenes.length > 0) {
-    let encounteredFirstUnready = false;
-    for (const sb of storyboardScenes) {
-      const it = itemsMap.get(sb.index);
-      if (it) {
-        displayList.push({
-          item: it,
-          storyboardScene: sb,
-          index: sb.index,
-        });
-      } else {
-        // Not generated yet
-        const isGen = isRunning && !encounteredFirstUnready;
-        encounteredFirstUnready = true;
-        displayList.push({
-          storyboardScene: sb,
-          index: sb.index,
-          isGenerating: isGen,
-          isPending: !isGen,
-        });
-      }
-    }
-  } else {
-    // No storyboard scenes available: simply render all items in sequential order
-    for (const it of items) {
+  if (items.length > 0) {
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const sb = storyboardMap.get(it.index);
+      const matchingBeat = sb?.visual_beats?.find(
+        (b) =>
+          (it.beat_id && b.id === it.beat_id) ||
+          (it.id && b.id === it.id) ||
+          (it.order !== undefined && b.order === it.order)
+      );
+
       displayList.push({
         item: it,
+        storyboardScene: sb,
+        matchingBeat,
         index: it.index,
+        key: `img-${it.index}-${it.beat_id || it.id || it.order || i}`,
+      });
+    }
+
+    if (isRunning && storyboardScenes) {
+      const readyIndices = new Set(items.map((it) => it.index));
+      for (const sb of storyboardScenes) {
+        if (!readyIndices.has(sb.index)) {
+          displayList.push({
+            storyboardScene: sb,
+            index: sb.index,
+            key: `pending-${sb.index}`,
+            isPending: true,
+          });
+        }
+      }
+    }
+  } else if (storyboardScenes && storyboardScenes.length > 0) {
+    let encounteredFirstUnready = false;
+    for (const sb of storyboardScenes) {
+      const isGen = isRunning && !encounteredFirstUnready;
+      encounteredFirstUnready = true;
+      displayList.push({
+        storyboardScene: sb,
+        index: sb.index,
+        key: `sb-${sb.index}`,
+        isGenerating: isGen,
+        isPending: !isGen,
       });
     }
   }
 
   const currentPreviewStoryboard = previewScene
     ? storyboardMap.get(previewScene.index)
+    : undefined;
+
+  const currentPreviewBeat = previewScene && currentPreviewStoryboard?.visual_beats
+    ? currentPreviewStoryboard.visual_beats.find(
+        (b) =>
+          (previewScene.beat_id && b.id === previewScene.beat_id) ||
+          (previewScene.id && b.id === previewScene.id) ||
+          (previewScene.order !== undefined && b.order === previewScene.order)
+      )
     : undefined;
 
   return (
@@ -418,16 +454,18 @@ export function ImagesOutputView({
         {displayList.map((entry) => {
           const item = entry.item;
           const sbScene = entry.storyboardScene || (item ? storyboardMap.get(item.index) : undefined);
+          const matchingBeat = entry.matchingBeat;
           const sceneIndex = entry.index;
-          const narration = sbScene?.narration || "";
-          const shotType = sbScene?.shot_type;
+          const narration = matchingBeat?.narration_text || sbScene?.narration || "";
+          const shotType = matchingBeat?.shot_type || sbScene?.shot_type;
           const shortHash = item?.prompt_hash ? item.prompt_hash.slice(0, 8) : "";
+          const durationSec = matchingBeat?.duration_seconds ?? sbScene?.est_seconds;
 
           // 1. Scene currently generating
           if (entry.isGenerating) {
             return (
               <div
-                key={`gen-${sceneIndex}`}
+                key={entry.key}
                 className="bg-white rounded-xl border border-blue-300 ring-2 ring-blue-100 p-3.5 shadow-sm space-y-3 flex flex-col justify-between"
               >
                 <div>
@@ -462,7 +500,7 @@ export function ImagesOutputView({
           if (entry.isPending) {
             return (
               <div
-                key={`pend-${sceneIndex}`}
+                key={entry.key}
                 className="bg-white/80 rounded-xl border border-dashed border-slate-300 p-3.5 space-y-3 flex flex-col justify-between opacity-70"
               >
                 <div>
@@ -493,7 +531,7 @@ export function ImagesOutputView({
 
           return (
             <div
-              key={`scene-${item.index}`}
+              key={entry.key}
               className="group bg-white rounded-xl border border-slate-200 hover:border-indigo-300 hover:shadow-md transition-all duration-150 p-3.5 flex flex-col justify-between space-y-3"
             >
               <div>
@@ -501,9 +539,11 @@ export function ImagesOutputView({
                 <div className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-100 mb-2.5">
                   <div className="flex items-center gap-1.5">
                     <span className="flex h-5 px-1.5 items-center justify-center rounded bg-indigo-50 text-indigo-700 font-bold text-[11px] border border-indigo-100">
-                      #{item.index}
+                      #{item.index}{item.order ? `.${item.order}` : ""}
                     </span>
-                    <span className="font-bold text-xs text-slate-800">Scene {item.index}</span>
+                    <span className="font-bold text-xs text-slate-800">
+                      Scene {item.index}{item.order ? ` • Beat #${item.order}` : item.beat_id ? ` • ${item.beat_id}` : ""}
+                    </span>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -512,9 +552,9 @@ export function ImagesOutputView({
                         {shotType}
                       </span>
                     )}
-                    {sbScene?.est_seconds !== undefined && (
+                    {durationSec !== undefined && (
                       <span className="text-[10px] text-slate-400">
-                        ~{sbScene.est_seconds.toFixed(1)}s
+                        ~{durationSec.toFixed(1)}s
                       </span>
                     )}
                   </div>
@@ -533,12 +573,13 @@ export function ImagesOutputView({
                 >
                   <AuthenticatedImage
                     videoId={videoId}
+                    beatId={item.beat_id || item.id}
                     sceneIndex={item.index}
                     promptHash={item.prompt_hash}
                     status={item.status}
                     hasFile={Boolean(item.file)}
                     isStale={isStale}
-                    alt={`Scene ${item.index} generated visual`}
+                    alt={`Scene ${item.index}${item.beat_id ? ` Beat ${item.beat_id}` : ""} generated visual`}
                     aspectRatio="aspect-[9/16]"
                     imgClassName="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-200"
                     errorMessage={item.error}
@@ -568,8 +609,11 @@ export function ImagesOutputView({
                   {/* Reused vs Generated Badge overlay */}
                   <div className="absolute top-1.5 right-1.5 z-10">
                     {item.reused ? (
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-950/90 text-emerald-300 border border-emerald-600/40 backdrop-blur-xs">
-                        ⚡ Reused
+                      <span
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-950/90 text-emerald-300 border border-emerald-600/40 backdrop-blur-xs"
+                        title={`Reused image: ${item.source_image_id || "previous"}`}
+                      >
+                        ⚡ Reused {item.source_image_id ? `(${item.source_image_id})` : ""}
                       </span>
                     ) : item.status === "ok" ? (
                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-950/90 text-indigo-300 border border-indigo-600/40 backdrop-blur-xs">
@@ -598,11 +642,11 @@ export function ImagesOutputView({
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => handleCopy(`prompt-${item.index}`, item.prompt)}
+                  onClick={() => handleCopy(`prompt-${item.index}-${item.beat_id || item.id || item.order || '0'}`, item.prompt)}
                   disabled={isStale}
                   className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-40 transition cursor-pointer"
                 >
-                  {copyStatus[`prompt-${item.index}`] === "copied" ? (
+                  {copyStatus[`prompt-${item.index}-${item.beat_id || item.id || item.order || '0'}`] === "copied" ? (
                     <span className="text-emerald-600 font-semibold">✓ Copied</span>
                   ) : (
                     "Copy prompt"
@@ -718,8 +762,8 @@ export function ImagesOutputView({
           videoId={videoId}
           item={previewScene}
           allItems={items.filter((it) => it.status === "ok" && it.file)}
-          narrationSnippet={currentPreviewStoryboard?.narration}
-          shotType={currentPreviewStoryboard?.shot_type}
+          narrationSnippet={currentPreviewBeat?.narration_text || currentPreviewStoryboard?.narration}
+          shotType={currentPreviewBeat?.shot_type || currentPreviewStoryboard?.shot_type}
           isOpen={Boolean(previewScene)}
           onClose={() => setPreviewScene(null)}
           onSelectScene={(newItem) => setPreviewScene(newItem)}

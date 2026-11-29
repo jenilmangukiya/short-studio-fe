@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState, Suspense } from "react";
+import { use, useState, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -21,6 +21,7 @@ import {
 } from "@/lib/visual-style-ui";
 import { StyleMotifIcon } from "@/components/VisualStyleSelector";
 import { ChangeVisualStyleModal } from "@/components/ChangeVisualStyleModal";
+import { parseAndValidateStoryboard } from "@/lib/storyboard";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -198,7 +199,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   });
 
   // Step calculations
-  const steps = video?.steps || [];
+  const steps = useMemo(() => video?.steps || [], [video?.steps]);
   const sortedSteps = [...steps].sort((a, b) => a.position - b.position);
   const isAnyRunning = steps.some((s) => s.status === "running");
   const allDone = steps.length > 0 && steps.every((s) => s.status === "done");
@@ -283,6 +284,22 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
     : isNextStepAwaitingApproval
     ? "Approve & Next →"
     : "Next step";
+
+  // Check if storyboard has missing, empty, or malformed visual beats
+  const isStoryboardInvalid = useMemo(() => {
+    const sbStep = steps.find((s) => s.name?.toLowerCase() === "storyboard");
+    if (!sbStep?.output) return false;
+    const validated = parseAndValidateStoryboard(sbStep.output);
+    return Boolean(validated && !validated.isValid);
+  }, [steps]);
+
+  const sbStepPosition = steps.find((s) => s.name?.toLowerCase() === "storyboard")?.position ?? 99;
+  const isBlockedByInvalidStoryboard =
+    isStoryboardInvalid &&
+    Boolean(
+      currentStep &&
+        (currentStep.name?.toLowerCase() === "storyboard" || currentStep.position > sbStepPosition)
+    );
 
   // Selection handlers
   const handleSelectStep = (stepName: string) => {
@@ -679,13 +696,19 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                       <button
                         type="button"
                         onClick={() => {
+                          if (isBlockedByInvalidStoryboard) return;
                           if (isNextStepAwaitingApproval && currentStep) {
                             approveMutation.mutate({ stepName: currentStep.name, autoAdvance: true });
                           } else {
                             nextMutation.mutate();
                           }
                         }}
-                        disabled={isAnyRunning || allDone || isBusy}
+                        disabled={isAnyRunning || allDone || isBusy || isBlockedByInvalidStoryboard}
+                        title={
+                          isBlockedByInvalidStoryboard
+                            ? "Cannot approve or proceed: Storyboard contains malformed visual beats and must be regenerated."
+                            : undefined
+                        }
                         className={`px-3.5 py-1.5 rounded-lg font-semibold text-xs transition shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
                           isNextStepFailed
                             ? "bg-amber-600 hover:bg-amber-700 text-white"
@@ -697,8 +720,16 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
 
                       <button
                         type="button"
-                        onClick={() => runAllMutation.mutate()}
-                        disabled={isAnyRunning || allDone || isBusy}
+                        onClick={() => {
+                          if (isBlockedByInvalidStoryboard) return;
+                          runAllMutation.mutate();
+                        }}
+                        disabled={isAnyRunning || allDone || isBusy || isBlockedByInvalidStoryboard}
+                        title={
+                          isBlockedByInvalidStoryboard
+                            ? "Cannot proceed: Storyboard contains malformed visual beats and must be regenerated."
+                            : undefined
+                        }
                         className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs transition shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                       >
                         {runAllMutation.isPending ? "Running all..." : "Run All Steps"}

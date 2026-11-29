@@ -336,6 +336,42 @@ export const api = {
       return { blob, filename };
     },
 
+    async getBeatImageBlob(videoId: string, beatId: string, signal?: AbortSignal): Promise<Blob> {
+      const token = getToken();
+      const headers = new Headers();
+      if (token) {
+        headers.set("Authorization", `Bearer ${token}`);
+      }
+
+      const response = await fetch(`/api/videos/${videoId}/images/beats/${encodeURIComponent(beatId.trim())}`, {
+        method: "GET",
+        headers,
+        signal,
+      });
+
+      if (response.status === 401) {
+        removeToken();
+        if (typeof window !== "undefined") {
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+          window.location.href = "/login";
+        }
+        throw new ApiError(401, "Session expired. Please log in again.", "Unauthorized");
+      }
+
+      if (!response.ok) {
+        let msg = `Failed to load beat ${beatId} image (${response.status})`;
+        try {
+          const err = await response.json();
+          if (err.detail) msg = err.detail;
+        } catch {
+          // ignore non-json
+        }
+        throw new ApiError(response.status, msg, msg);
+      }
+
+      return response.blob();
+    },
+
     async getSceneImageBlob(videoId: string, sceneIndex: number, signal?: AbortSignal): Promise<Blob> {
       const token = getToken();
       const headers = new Headers();

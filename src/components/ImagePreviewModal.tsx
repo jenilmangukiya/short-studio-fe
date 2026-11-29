@@ -30,7 +30,14 @@ export function ImagePreviewModal({
   const [copyPromptStatus, setCopyPromptStatus] = useState<"idle" | "copied" | "failed">("idle");
   const [copyHashStatus, setCopyHashStatus] = useState<"idle" | "copied" | "failed">("idle");
 
-  const currentIndex = allItems.findIndex((it) => it.index === item.index);
+  const currentIndex = allItems.findIndex((it) => {
+    if (it.id && item.id) return it.id === item.id;
+    if (it.beat_id && item.beat_id) return it.beat_id === item.beat_id;
+    if (it.order !== undefined && item.order !== undefined) {
+      return it.index === item.index && it.order === item.order;
+    }
+    return it.index === item.index;
+  });
   const prevItem = currentIndex > 0 ? allItems[currentIndex - 1] : null;
   const nextItem = currentIndex >= 0 && currentIndex < allItems.length - 1 ? allItems[currentIndex + 1] : null;
 
@@ -74,8 +81,11 @@ export function ImagePreviewModal({
     };
   }, [isOpen]);
 
+  const beatId = item.beat_id || item.id;
+
   const { blob } = useAuthenticatedImage({
     videoId,
+    beatId,
     sceneIndex: item.index,
     promptHash: item.prompt_hash,
     enabled: isOpen && item.status === "ok" && Boolean(item.file) && !isStale,
@@ -87,7 +97,8 @@ export function ImagePreviewModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `video-${videoId}-scene-${item.index.toString().padStart(2, "0")}.png`;
+    const beatSuffix = beatId ? `-beat-${beatId}` : "";
+    a.download = `video-${videoId}-scene-${item.index.toString().padStart(2, "0")}${beatSuffix}.png`;
     document.body.appendChild(a);
     a.click();
     URL.revokeObjectURL(url);
@@ -151,12 +162,13 @@ export function ImagePreviewModal({
           <div className="w-full max-w-[340px] max-h-[75vh] flex items-center justify-center">
             <AuthenticatedImage
               videoId={videoId}
+              beatId={beatId}
               sceneIndex={item.index}
               promptHash={item.prompt_hash}
               status={item.status}
               hasFile={Boolean(item.file)}
               isStale={isStale}
-              alt={`Scene ${item.index} generated image`}
+              alt={`Scene ${item.index}${beatId ? ` Beat ${beatId}` : ""} generated image`}
               aspectRatio="aspect-[9/16]"
               className="rounded-xl shadow-2xl border border-slate-800/80 w-full"
               imgClassName="w-full h-full object-contain"

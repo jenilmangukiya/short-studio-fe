@@ -115,6 +115,50 @@ The video detail page header features a four-tier duration lifecycle indicator:
 
 ---
 
+## Phase 1E: Adaptive Multi-Beat & Canonical Visual Beat Architecture
+
+### 1. Canonical Visual Beats as Shot Source of Truth (`src/lib/types.ts`)
+
+- **Visual Beats as Canonical Shots**:
+  - `VisualBeat` is the canonical model for visual shots, encompassing: `id`, `scene_id`, `order`, `narration_text`, `visual_intent`, `visual_technique`, `visual_description`, `image_prompt`, `final_prompt`, `shot_type`, `camera_angle`, `focal_point`, `image_strategy`, `source_image_id`, `timing_type`, `start_time`, `end_time`, `duration_seconds`, `entity_bindings`, `transition_from_previous`, `camera`, `character_state`, `environment_state_override`, and `continuity_intent`.
+- **Scene-Level Shot Field Deprecation**:
+  - Removed mandatory scene-level shot-specific fields (`image_prompt`, `shot_type`, `camera_angle`, `focal_point`, `visual_technique`, `final_prompt`).
+  - Narrative scenes function strictly as narrative containers: `index`, `narration` (shared story context), `est_seconds`, `visual_intent`, `visual_purpose`, `environment`, `uses_anchor`, `entity_bindings`, `transition_from_previous`, `animation`, and `visual_beats`.
+- **No Synthesized Beats & Strict Validation (`src/lib/storyboard.ts`)**:
+  - `parseAndValidateStoryboard` no longer rejects scenes lacking scene-level `image_prompt` or `shot_type`.
+  - When a scene lacks visual beats, the parser never synthesizes fake or dummy beats.
+  - Variable beat counts (single-beat, multi-beat, 3+ beats per scene) are fully supported without fixed limits.
+
+### 2. Beat-Level UI & Immutable Editing (`src/components/VisualBeatCard.tsx`, `src/components/StoryboardOutputView.tsx`)
+
+- **Narrative Scenes as Group Containers**:
+  - Narrative scenes are displayed as structural groupings containing their sequential visual beats.
+  - Shows shared scene context: scene narration, environment tags, entity bindings, and overall scene duration.
+- **Beat Presentation**:
+  - Each visual beat displays its spoken narration fragment, visual description, prompt, camera attributes (`shot_type`, `camera_angle`, `focal_point`), visual intent, visual technique, entity bindings, and explicit reuse source.
+  - Clearly distinguishes estimated beat duration (`Estimated Pacing`) from executed / aligned timing (`🎯 Aligned Audio` or `🎬 Executed Render`).
+- **Beat-Level Editing (`updateBeatInScene`)**:
+  - Shot editing controls are located directly at the visual beat level.
+  - Creators can edit a beat's narration fragment, visual description, image prompt, shot type, camera angle, focal point, visual intent (8 canonical presets), and visual technique (5 canonical presets).
+  - Immutably updates ONLY the target beat within `scene.visual_beats`, guaranteeing that sibling beats, beat ordering, beat ID, and shared scene context remain untouched.
+
+### 3. Images & Render Output Beat Integration (`src/components/ImagesOutputView.tsx`, `src/components/RenderOutputView.tsx`)
+
+- **Exact Beat Identity for Generated Images**:
+  - `ImageItem` preserves `id`, `beat_id`, `order`, and `source_image_id`.
+  - Multiple image items sharing the same parent scene index are associated with their specific visual beat, avoiding overwriting sibling beat images.
+- **All Beat Images Displayed in Scenes**:
+  - `ImagesOutputView` renders portrait cards for all generated beat images within their corresponding scenes.
+  - Each image card is identified by its exact beat label (e.g. `Scene 1 • Beat #1`, `Scene 1 • Beat #2`).
+- **Explicit Image Reuse**:
+  - Image reuse (`source_image_id`, `reused: true`) is explicitly identified with reuse badges linking to the referenced source image.
+  - `resolveBeatImageSource` and `resolveStoryboardBeatImages` resolve beat images by matching exact beat identity first, source image reference second, sibling order third, and scene index as a fallback.
+- **Render Telemetry & Multi-Beat Timeline**:
+  - Render telemetry accurately maps executed animations and fallbacks to specific beat IDs.
+  - `RenderOutputView` displays rendered beats count (`X beats`) in summary statistics.
+
+---
+
 ## Phase 1A–1C Contract Alignment Summary
 
 - **Visual Styles**: Three canonical catalog presets (`legacy_default`, `stickman_tactical_explainer`, `stylized_2d_narrative`). Mandatory selection on video creation. Single source of truth is the frozen snapshot `visual_style_snapshot`.
@@ -126,9 +170,48 @@ The video detail page header features a four-tier duration lifecycle indicator:
 
 ---
 
+## Phase 1E: Final Production Contract Corrections
+
+### 1. Exact Beat Image Retrieval (`GET /videos/{video_id}/images/beats/{beat_id}`)
+- **Backend Endpoint Synchronization**:
+  - Implemented `api.videos.getBeatImageBlob(videoId, beatId, signal)` in `src/lib/api.ts` connecting to `GET /api/videos/{video_id}/images/beats/{beat_id}`.
+  - Updated `AuthenticatedImage` and `useAuthenticatedImage` to support `beatId?: string`.
+  - When `beatId` is provided, TanStack Query uses exact cache key `["beat-image", videoId, cleanBeatId, promptHash, invalidationVersion]` and strictly isolates the query from legacy scene index caching.
+  - Removed scene-index fallback from beat image resolution: `resolveBeatImageSource` guarantees that individual beats never claim the parent scene anchor image or a sibling beat's image when an image is missing or failed.
+  - Sibling beats within the same scene display their own distinct images without crosstalk.
+  - Explicit reuse via `source_image_id` resolves to the referenced source beat or scene image item.
+  - Previews in `ImagePreviewModal` load the exact beat image asset using `beatId`.
+
+### 2. Authoritative Narration Protection
+- **Script Step as Sole Authority**:
+  - Spoken narration is strictly owned by the Script step.
+  - Removed narration editing controls, textareas, and save handlers from `VisualBeatCard.tsx` and `StoryboardOutputView.tsx`.
+  - Spoken scene narration and beat narration fragments are displayed as read-only context with copy utilities.
+  - Visual beat edits (`updateBeatInScene`) modify only visual descriptions, prompts, framing, camera attributes, and visual intents/techniques, preserving authoritative narration fragments verbatim.
+
+### 3. Strict Invalid Storyboard Handling
+- **No Silent Filtering or Synthetic Beat Fallback**:
+  - Removed silent filtering that hid malformed scenes or beats in `parseAndValidateStoryboard`.
+  - When a scene is missing `visual_beats`, has an empty `visual_beats` array, or contains malformed beat items (missing/empty `id` or `visual_description`), explicit validation errors are collected identifying the exact scene index and beat index.
+  - Storyboard output includes `isValid: boolean` and `validationErrors: string[]`.
+  - Zero synthetic replacement beats are created.
+  - `StoryboardOutputView` displays a prominent validation error banner with exact error descriptions when `isValid === false`.
+  - Video detail page (`src/app/videos/[id]/page.tsx`) detects `isStoryboardInvalid` and disables "Approve & Next →" and "Run All Steps" buttons with explanatory tooltips, preventing invalid storyboard approval and downstream execution while preserving the regeneration workflow.
+
+### 4. Token Telemetry
+- **Distinguishing Cumulative vs Last-Attempt Output Tokens**:
+  - Added `last_attempt_output_tokens?: number` to `StoryboardMeta` in `src/lib/types.ts`.
+  - Updated `StoryboardOutputView.tsx` Details & Metadata grid to clearly distinguish:
+    - Cumulative Tokens (In / Out) across all attempts
+    - Last Attempt Output Tokens (winning attempt output tokens)
+    - Attempts count
+    - Reasoning tokens and latency
+
+---
+
 ## Testing & Quality Assurance
 
-- **Test Suite**: 235 tests passing across 16 test suites (`npm test`).
-  - Contract regression tests in `tests/phase-1d-contract.test.ts`.
+- **Test Suite**: 252 tests passing across 17 test suites (`npm test`).
+  - Comprehensive Phase 1E contract regression tests in `tests/phase-1e-contract.test.ts`.
 - **TypeScript**: Strict type check with `npx tsc --noEmit` (0 errors).
 - **ESLint**: Complete lint check with `npm run lint` (0 errors, 0 warnings).
