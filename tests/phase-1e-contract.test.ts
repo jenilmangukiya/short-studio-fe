@@ -996,6 +996,10 @@ test("Phase 1E: 15. Strict invalid Storyboard handling without silent filtering 
               order: 1,
               visual_description: "A clear visual description",
               visual_intent: "establishing",
+              motion: {
+                movement: "push_in",
+                intensity: "subtle",
+              },
             },
           ],
         },

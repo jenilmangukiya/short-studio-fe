@@ -8,7 +8,7 @@ import type {
   VisualBeat,
   VoiceoverItem,
 } from "@/lib/types";
-import { getVisualIntentLabel, getVisualTechniqueLabel } from "@/lib/types";
+import { getVisualIntentLabel } from "@/lib/types";
 import {
   correlateBeatsWithTelemetry,
   hasVisualBeats,
@@ -141,7 +141,7 @@ export function StoryboardOutputView({
       } else {
         items.push({
           index: s.index,
-          prompt: s.image_prompt || "",
+          prompt: s.narration || "",
           prompt_hash: "",
           file: `scene_${s.index}.png`,
           status: "ok",
@@ -411,15 +411,6 @@ export function StoryboardOutputView({
                     </span>
                   )}
 
-                  {scene.visual_technique && (
-                    <span
-                      className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200"
-                      title={`Visual Technique: ${getVisualTechniqueLabel(scene.visual_technique)}`}
-                    >
-                      {getVisualTechniqueLabel(scene.visual_technique)}
-                    </span>
-                  )}
-
                   {scene.environment && (
                     <span
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-slate-50 text-slate-600 border border-slate-200"
@@ -507,15 +498,10 @@ export function StoryboardOutputView({
                 </div>
               )}
 
-              {/* Fallback Display for legacy scenes with image_prompt but without beats */}
-              {(!scene.visual_beats || scene.visual_beats.length === 0) && scene.image_prompt && (
-                <div className="rounded-lg bg-slate-900 text-slate-100 p-3 text-xs font-mono border border-slate-800">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-300 block mb-1">
-                    Image Prompt
-                  </span>
-                  <p className="leading-relaxed text-slate-200 whitespace-pre-wrap select-all">
-                    {scene.image_prompt}
-                  </p>
+              {/* Missing Visual Beats Alert for scenes without beats */}
+              {(!scene.visual_beats || scene.visual_beats.length === 0) && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-900">
+                  <span className="font-bold">Missing Visual Beats:</span> This scene has no visual beats. Storyboard regeneration is required.
                 </div>
               )}
 

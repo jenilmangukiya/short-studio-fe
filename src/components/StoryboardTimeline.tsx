@@ -6,6 +6,10 @@ import type {
   VisualBeat,
 } from "@/lib/types";
 import {
+  getMotionIntensityLabel,
+  getMotionMovementLabel,
+} from "@/lib/types";
+import {
   type BeatCorrelationResult,
   type CorrelatedBeatItem,
   type CorrelatedSceneItem,
@@ -533,14 +537,47 @@ export function StoryboardTimeline({
             </div>
 
             <div className="bg-white p-2 rounded-lg border border-indigo-100/70">
-              <span className="text-[10px] text-slate-500 block">Camera / Motion</span>
-              <span className="capitalize font-medium text-slate-800">
-                {activeSelectedBeatItem.beat.camera_angle ||
-                  (activeSelectedBeatItem.telemetry.status === "rendered"
-                    ? activeSelectedBeatItem.telemetry.animation.animation_type
-                    : "Default")}
+              <span className="text-[10px] text-slate-500 block">Planned Motion</span>
+              <span className="font-medium text-slate-800 text-xs">
+                {activeSelectedBeatItem.beat.motion ? (
+                  <span>
+                    {getMotionMovementLabel(activeSelectedBeatItem.beat.motion.movement)} •{" "}
+                    <span>{getMotionIntensityLabel(activeSelectedBeatItem.beat.motion.intensity)}</span>
+                    {activeSelectedBeatItem.beat.motion.focal_x !== undefined &&
+                    activeSelectedBeatItem.beat.motion.focal_x !== null &&
+                    activeSelectedBeatItem.beat.motion.focal_y !== undefined &&
+                    activeSelectedBeatItem.beat.motion.focal_y !== null ? (
+                      <span className="font-mono text-[10px] text-slate-500">
+                        {" "}
+                        ({activeSelectedBeatItem.beat.motion.focal_x.toFixed(2)},{" "}
+                        {activeSelectedBeatItem.beat.motion.focal_y.toFixed(2)})
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-slate-400 italic"> (Auto)</span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="text-amber-700 font-semibold text-[11px]">⚠️ Missing Motion</span>
+                )}
               </span>
             </div>
+
+            {activeSelectedBeatItem.telemetry.status === "rendered" && (
+              <div className="bg-white p-2 rounded-lg border border-emerald-100/70">
+                <span className="text-[10px] text-emerald-700 font-semibold block">Executed Motion</span>
+                <span className="font-mono text-emerald-900 text-xs">
+                  {activeSelectedBeatItem.telemetry.animation?.animation_type || "—"}
+                  {activeSelectedBeatItem.telemetry.animation?.start_scale !== undefined &&
+                  activeSelectedBeatItem.telemetry.animation?.end_scale !== undefined ? (
+                    <span className="text-[10px] text-emerald-700">
+                      {" "}
+                      ({activeSelectedBeatItem.telemetry.animation.start_scale.toFixed(2)}x →{" "}
+                      {activeSelectedBeatItem.telemetry.animation.end_scale.toFixed(2)}x)
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Fallback Reason (if applicable) */}

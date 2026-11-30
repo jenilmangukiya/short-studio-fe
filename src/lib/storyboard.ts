@@ -1,4 +1,5 @@
 import type {
+  BeatMotionPlan,
   BeatTelemetryInfo,
   BeatTransition,
   EntityBindings,
@@ -10,23 +11,28 @@ import type {
   StoryboardMeta,
   StoryboardScene,
   StoryboardStyleSource,
+  ValidatedStoryboardScene,
   VisualBeat,
   VisualIntent,
   VisualTechnique,
   VoiceoverItem,
-} from "./types";
+} from "./types.ts";
 import {
+  CANONICAL_MOTION_INTENSITIES,
+  CANONICAL_MOTION_MOVEMENTS,
   isValidBeatTransition,
+  isValidMotionIntensity,
+  isValidMotionMovement,
   isValidVisualIntent,
   isValidVisualTechnique,
 } from "./types.ts";
 
-export type ValidatedScene = StoryboardScene;
+export type ValidatedScene = ValidatedStoryboardScene;
 
 export interface ValidatedStoryboard {
   visual_style: string;
   style_source: StoryboardStyleSource | string;
-  scenes: StoryboardScene[];
+  scenes: ValidatedStoryboardScene[];
   total_seconds: number;
   warnings: string[];
   validationErrors?: string[];
@@ -62,7 +68,7 @@ const KNOWN_BEAT_KEYS = new Set([
   "source_image_id",
   "image_prompt",
   "final_prompt",
-  "camera",
+  "motion",
   "character_state",
   "environment_state_override",
   "continuity_intent",
@@ -88,7 +94,7 @@ export function parseVisualBeat(
 
   const extraBeatFields: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(b)) {
-    if (!KNOWN_BEAT_KEYS.has(key)) {
+    if (!KNOWN_BEAT_KEYS.has(key) && key !== "camera") {
       extraBeatFields[key] = val;
     }
   }
@@ -184,10 +190,42 @@ export function parseVisualBeat(
       ? b.visual_description
       : undefined;
   const final_prompt = typeof b.final_prompt === "string" ? b.final_prompt : undefined;
-  const camera =
-    b.camera && typeof b.camera === "object" && !Array.isArray(b.camera)
-      ? (b.camera as Record<string, unknown>)
-      : undefined;
+
+  // Canonical camera motion plan: movement and intensity are required, focal_x and focal_y are optional normalized floats
+  let motion: BeatMotionPlan | null | undefined = undefined;
+  if (b.motion && typeof b.motion === "object" && !Array.isArray(b.motion)) {
+    const rawM = b.motion as Record<string, unknown>;
+    const rawMv = typeof rawM.movement === "string" ? rawM.movement.trim().toLowerCase() : undefined;
+    const rawInt = typeof rawM.intensity === "string" ? rawM.intensity.trim().toLowerCase() : undefined;
+
+    if (rawMv && isValidMotionMovement(rawMv) && rawInt && isValidMotionIntensity(rawInt)) {
+      const focal_x =
+        typeof rawM.focal_x === "number" && Number.isFinite(rawM.focal_x)
+          ? rawM.focal_x
+          : rawM.focal_x === null
+          ? null
+          : undefined;
+      const focal_y =
+        typeof rawM.focal_y === "number" && Number.isFinite(rawM.focal_y)
+          ? rawM.focal_y
+          : rawM.focal_y === null
+          ? null
+          : undefined;
+
+      motion = {
+        movement: rawMv,
+        intensity: rawInt,
+        ...(focal_x !== undefined && { focal_x }),
+        ...(focal_y !== undefined && { focal_y }),
+      };
+    } else {
+      // Preserve raw motion object so validation error checks can report exact issues
+      motion = rawM as unknown as BeatMotionPlan;
+    }
+  } else if (b.motion === null) {
+    motion = null;
+  }
+
   const character_state =
     b.character_state && typeof b.character_state === "object" && !Array.isArray(b.character_state)
       ? (b.character_state as Record<string, unknown>)
@@ -223,7 +261,7 @@ export function parseVisualBeat(
     ...(final_prompt !== undefined && { final_prompt }),
     ...(image_strategy !== undefined && { image_strategy }),
     ...(source_image_id !== undefined && { source_image_id }),
-    ...(camera !== undefined && { camera }),
+    ...(motion !== undefined && { motion }),
     ...(character_state !== undefined && { character_state }),
     ...(environment_state_override !== undefined && { environment_state_override }),
     ...(continuity_intent !== undefined && { continuity_intent }),
@@ -342,6 +380,49 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
           validationErrors.push(`Scene ${idx}, Beat #${bIdx + 1}${bId ? ` (${bId})` : ""}: Missing visual description or prompt`);
         }
 
+        // Strict canonical motion validation (Phase 2B/2C/2E contract)
+        if (b.motion === undefined || b.motion === null) {
+          validationErrors.push(
+            `Scene ${idx}, Beat #${bIdx + 1}${bId ? ` (${bId})` : ""}: Missing required canonical motion plan (must specify movement and intensity)`
+          );
+        } else if (typeof b.motion !== "object" || Array.isArray(b.motion)) {
+          validationErrors.push(
+            `Scene ${idx}, Beat #${bIdx + 1}${bId ? ` (${bId})` : ""}: Motion plan must be an object with movement and intensity`
+          );
+        } else {
+          const m = b.motion as Record<string, unknown>;
+          const normMv = typeof m.movement === "string" ? m.movement.trim().toLowerCase() : "";
+          const normInt = typeof m.intensity === "string" ? m.intensity.trim().toLowerCase() : "";
+
+          if (!normMv || !isValidMotionMovement(normMv)) {
+            validationErrors.push(
+              `Scene ${idx}, Beat #${bIdx + 1}${bId ? ` (${bId})` : ""}: Motion plan has invalid or missing movement '${m.movement}'. Must be one of: ${CANONICAL_MOTION_MOVEMENTS.join(", ")}`
+            );
+          }
+
+          if (!normInt || !isValidMotionIntensity(normInt)) {
+            validationErrors.push(
+              `Scene ${idx}, Beat #${bIdx + 1}${bId ? ` (${bId})` : ""}: Motion plan has invalid or missing intensity '${m.intensity}'. Must be one of: ${CANONICAL_MOTION_INTENSITIES.join(", ")}`
+            );
+          }
+
+          if (m.focal_x !== undefined && m.focal_x !== null) {
+            if (typeof m.focal_x !== "number" || !Number.isFinite(m.focal_x) || m.focal_x < 0.0 || m.focal_x > 1.0) {
+              validationErrors.push(
+                `Scene ${idx}, Beat #${bIdx + 1}${bId ? ` (${bId})` : ""}: Motion focal_x must be a normalized number between 0.0 and 1.0 or null`
+              );
+            }
+          }
+
+          if (m.focal_y !== undefined && m.focal_y !== null) {
+            if (typeof m.focal_y !== "number" || !Number.isFinite(m.focal_y) || m.focal_y < 0.0 || m.focal_y > 1.0) {
+              validationErrors.push(
+                `Scene ${idx}, Beat #${bIdx + 1}${bId ? ` (${bId})` : ""}: Motion focal_y must be a normalized number between 0.0 and 1.0 or null`
+              );
+            }
+          }
+        }
+
         const beatObj = parseVisualBeat(rawB, bIdx + 1, visual_intent, scene_visual_technique);
         if (beatObj) {
           parsedBeats.push(beatObj);
@@ -373,22 +454,23 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
       continue;
     }
 
-    const image_prompt = typeof item.image_prompt === "string" ? item.image_prompt : undefined;
-    const shot_type = typeof item.shot_type === "string" ? item.shot_type : undefined;
-
-    // Preserve all existing scene properties
+    // Preserve legitimate scene narrative context properties while excluding obsolete visual fields
     const extraFields: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(item)) {
       if (
         key !== "index" &&
         key !== "narration" &&
-        key !== "image_prompt" &&
-        key !== "shot_type" &&
         key !== "est_seconds" &&
         key !== "visual_intent" &&
-        key !== "visual_technique" &&
         key !== "transition_from_previous" &&
-        key !== "visual_beats"
+        key !== "visual_beats" &&
+        key !== "image_prompt" &&
+        key !== "shot_type" &&
+        key !== "camera_angle" &&
+        key !== "focal_point" &&
+        key !== "visual_technique" &&
+        key !== "final_prompt" &&
+        key !== "animation"
       ) {
         extraFields[key] = val;
       }
@@ -400,9 +482,6 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
       narration,
       est_seconds: estSec,
       visual_intent,
-      ...(image_prompt !== undefined && { image_prompt }),
-      ...(shot_type !== undefined && { shot_type }),
-      ...(scene_visual_technique !== undefined && { visual_technique: scene_visual_technique }),
       ...(transition_from_previous !== undefined && { transition_from_previous }),
       ...(item.visual_beats !== undefined && { visual_beats: parsedBeats }),
     };
@@ -466,7 +545,7 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
     ...extraSbFields,
     visual_style,
     style_source,
-    scenes: validScenes,
+    scenes: validScenes as ValidatedStoryboardScene[],
     total_seconds: totalSeconds,
     warnings,
     validationErrors,
@@ -480,17 +559,14 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
 
 /**
  * Immutably updates a specific scene in a scene list, modifying only the intended fields
- * and preserving all other scene properties (visual_beats, animation, framing, anchors, etc.).
+ * and preserving all other scene properties (visual_beats, framing, anchors, etc.).
  */
 export function updateSceneInList(
   scenes: StoryboardScene[],
   sceneIndex: number,
   updates: {
     narration?: string;
-    image_prompt?: string;
-    shot_type?: string;
     visual_intent?: VisualIntent;
-    visual_technique?: VisualTechnique;
   }
 ): StoryboardScene[] {
   return scenes.map((s) => {
@@ -498,17 +574,9 @@ export function updateSceneInList(
       return {
         ...s,
         ...(updates.narration !== undefined && { narration: updates.narration.trim() }),
-        ...(updates.image_prompt !== undefined && { image_prompt: updates.image_prompt.trim() }),
-        ...(updates.shot_type !== undefined && {
-          shot_type: updates.shot_type.trim() || s.shot_type,
-        }),
         ...(updates.visual_intent !== undefined &&
           isValidVisualIntent(updates.visual_intent) && {
             visual_intent: updates.visual_intent,
-          }),
-        ...(updates.visual_technique !== undefined &&
-          isValidVisualTechnique(updates.visual_technique) && {
-            visual_technique: updates.visual_technique,
           }),
       };
     }
@@ -537,6 +605,7 @@ export function updateBeatInScene(
     transition_from_previous?: BeatTransition;
     image_strategy?: ImageStrategy;
     source_image_id?: string | null;
+    motion?: BeatMotionPlan | null;
     [key: string]: unknown;
   }
 ): StoryboardScene[] {
@@ -595,6 +664,9 @@ export function updateBeatInScene(
         }),
         ...(updates.source_image_id !== undefined && {
           source_image_id: updates.source_image_id,
+        }),
+        ...(updates.motion !== undefined && {
+          motion: updates.motion,
         }),
       };
     });

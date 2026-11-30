@@ -330,6 +330,88 @@ export function getBeatTransitionLabel(transition: BeatTransition | string | nul
   return BEAT_TRANSITION_LABELS[transition as BeatTransition] || String(transition).replace(/_/g, " ");
 }
 
+/**
+ * Canonical Camera Motion movement directions supported by the backend pipeline.
+ */
+export const CANONICAL_MOTION_MOVEMENTS = [
+  "push_in",
+  "pull_out",
+  "pan_left",
+  "pan_right",
+  "pan_up",
+  "pan_down",
+  "drift",
+  "static",
+] as const;
+
+export type MotionMovement = (typeof CANONICAL_MOTION_MOVEMENTS)[number];
+
+/**
+ * Canonical Camera Motion intensity levels.
+ */
+export const CANONICAL_MOTION_INTENSITIES = [
+  "subtle",
+  "moderate",
+  "dramatic",
+] as const;
+
+export type MotionIntensity = (typeof CANONICAL_MOTION_INTENSITIES)[number];
+
+/**
+ * Canonical camera motion plan attached directly to a VisualBeat.
+ */
+export interface BeatMotionPlan {
+  movement: MotionMovement;
+  intensity: MotionIntensity;
+  focal_x?: number | null;
+  focal_y?: number | null;
+}
+
+/**
+ * Validated canonical camera motion plan guaranteed to contain valid movement and intensity.
+ */
+export interface ValidatedBeatMotionPlan {
+  movement: MotionMovement;
+  intensity: MotionIntensity;
+  focal_x?: number | null;
+  focal_y?: number | null;
+}
+
+export function isValidMotionMovement(val: unknown): val is MotionMovement {
+  return typeof val === "string" && (CANONICAL_MOTION_MOVEMENTS as readonly string[]).includes(val);
+}
+
+export function isValidMotionIntensity(val: unknown): val is MotionIntensity {
+  return typeof val === "string" && (CANONICAL_MOTION_INTENSITIES as readonly string[]).includes(val);
+}
+
+export const MOTION_MOVEMENT_LABELS: Record<MotionMovement, string> = {
+  push_in: "Push In (Zoom In)",
+  pull_out: "Pull Out (Zoom Out)",
+  pan_left: "Pan Left",
+  pan_right: "Pan Right",
+  pan_up: "Pan Up",
+  pan_down: "Pan Down",
+  drift: "Cinematic Drift",
+  static: "Static Hold",
+};
+
+export const MOTION_INTENSITY_LABELS: Record<MotionIntensity, string> = {
+  subtle: "Subtle",
+  moderate: "Moderate",
+  dramatic: "Dramatic",
+};
+
+export function getMotionMovementLabel(movement: MotionMovement | string | null | undefined): string {
+  if (!movement) return "";
+  return MOTION_MOVEMENT_LABELS[movement as MotionMovement] || String(movement).replace(/_/g, " ");
+}
+
+export function getMotionIntensityLabel(intensity: MotionIntensity | string | null | undefined): string {
+  if (!intensity) return "";
+  return MOTION_INTENSITY_LABELS[intensity as MotionIntensity] || String(intensity).replace(/_/g, " ");
+}
+
 export interface VisualBeat {
   id: string;
   scene_id?: string;
@@ -354,7 +436,7 @@ export interface VisualBeat {
   source_image_id?: string | null;
   entity_bindings?: EntityBindings | null;
   transition_from_previous?: BeatTransition;
-  camera?: Record<string, unknown> | null;
+  motion?: BeatMotionPlan | null;
   character_state?: Record<string, unknown> | null;
   environment_state_override?: string | null;
   continuity_intent?: string;
@@ -372,18 +454,29 @@ export interface StoryboardScene {
   uses_anchor?: boolean;
   entity_bindings?: EntityBindings | null;
   transition_from_previous?: BeatTransition;
-  animation?: Record<string, unknown> | null;
   visual_beats?: VisualBeat[];
   start_time?: number | null;
   end_time?: number | null;
   duration_seconds?: number | null;
-  image_prompt?: string;
-  shot_type?: string;
-  camera_angle?: string;
-  focal_point?: string;
-  visual_technique?: VisualTechnique;
-  final_prompt?: string;
   [key: string]: unknown;
+}
+
+/**
+ * Validated canonical VisualBeat guaranteed to contain valid canonical motion and required identifiers.
+ */
+export interface ValidatedVisualBeat extends VisualBeat {
+  id: string;
+  order: number;
+  narration_text: string;
+  visual_intent: VisualIntent;
+  motion: ValidatedBeatMotionPlan;
+}
+
+/**
+ * Validated canonical StoryboardScene containing validated visual beats.
+ */
+export interface ValidatedStoryboardScene extends StoryboardScene {
+  visual_beats: ValidatedVisualBeat[];
 }
 
 export type StoryboardStyleSource = "channel" | "default";
@@ -397,6 +490,13 @@ export interface StoryboardData {
   environment_anchor?: string;
   total_visual_beats?: number;
   [key: string]: unknown;
+}
+
+/**
+ * Validated canonical StoryboardData where all scenes and beats are validated.
+ */
+export interface ValidatedStoryboardData extends StoryboardData {
+  scenes: ValidatedStoryboardScene[];
 }
 
 export interface StoryboardMeta {
@@ -556,7 +656,9 @@ export interface RenderAnimationItem {
   fallback_applied?: boolean | string | null;
   fallback_reason?: string | null;
   warnings?: string[];
-  // Camera & motion fields
+  // Planned motion from storyboard beat
+  motion?: BeatMotionPlan;
+  // Executed camera & motion telemetry
   animation_type?: string;
   focal_point?: string;
   focal_coords?: [number, number];
@@ -652,6 +754,11 @@ export type BeatTelemetryInfo =
 export interface RenderMeta {
   task?: string;
   scenes_count?: number;
+  visual_style_id?: string;
+  visual_style_snapshot_hash?: string;
+  motion_scale?: number;
+  beats_rendered?: number;
+  render_mode?: string;
   resolution?: string;
   fps?: number;
   latency_seconds?: number;
@@ -925,13 +1032,6 @@ export interface EntityBindings {
   [key: string]: unknown;
 }
 
-export interface CameraDirection {
-  shot_type: "extreme_close_up" | "close_up" | "medium_close_up" | "medium" | "wide" | "extreme_wide";
-  camera_angle: "eye_level" | "low_angle" | "high_angle" | "top_down" | "side_profile" | "dutch_angle";
-  focal_point_description?: string;
-  movement_type?: "static" | "push_in" | "pull_out" | "pan_left" | "pan_right" | "drift";
-}
-
 export interface CharacterState {
   pose_description: string;
   expression_description: string;
@@ -955,7 +1055,7 @@ export interface StoryboardBeat {
   entity_bindings: EntityBindings;
   transition_from_previous?: BeatTransition;
   continuity_intent?: string;
-  camera: CameraDirection;
+  motion?: BeatMotionPlan | null;
   character_state?: CharacterState | null;
   environment_state_override?: string | null;
   foley_cues?: FoleyCue[];

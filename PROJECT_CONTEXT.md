@@ -209,9 +209,109 @@ The video detail page header features a four-tier duration lifecycle indicator:
 
 ---
 
+## Phase 2E: Canonical Motion Frontend Synchronization
+
+### 1. Canonical Beat-Level Motion Types (`src/lib/types.ts`)
+- **Strict Canonical TypeScript Unions**:
+  - `MotionMovement`: `"push_in" | "pull_out" | "pan_left" | "pan_right" | "pan_up" | "pan_down" | "drift" | "static"` (required, no unrestricted strings).
+  - `MotionIntensity`: `"subtle" | "moderate" | "dramatic"` (required, no unrestricted strings).
+  - `BeatMotionPlan`:
+    ```typescript
+    export interface BeatMotionPlan {
+      movement: MotionMovement;
+      intensity: MotionIntensity;
+      focal_x?: number | null;
+      focal_y?: number | null;
+    }
+    ```
+  - Movement and intensity are strictly required; focal coordinates are optional normalized floats in `[0.0, 1.0]` or explicit `null` indicating automatic safe framing.
+  - Zero silent defaulting to `push_in` or `subtle`.
+  - Type guards and human-readable label dictionaries: `isValidMotionMovement`, `isValidMotionIntensity`, `getMotionMovementLabel`, `getMotionIntensityLabel`.
+
+### 2. Legacy Architecture Cleanup
+- **Verified Obsolete Animation Removal**:
+  - Removed deprecated `scene.animation` from `StoryboardScene` interface and parsing.
+  - Removed deprecated `beat.camera` from `VisualBeat` and `StoryboardBeat` interfaces.
+  - Removed `camera` from `KNOWN_BEAT_KEYS` in `src/lib/storyboard.ts` and registered canonical `motion`.
+  - Removed legacy scene-level animation assumptions and fabricated telemetry defaults (e.g. `zoom-in` fallback).
+  - Preserved exact beat image retrieval (`/api/videos/{id}/images/beats/{beat_id}`), explicit image reuse (`source_image_id`), and authoritative script narration.
+
+### 3. Storyboard Motion Validation & Obsolete Data Handling
+- **Strict Beat Motion Enforcement (`parseAndValidateStoryboard`)**:
+  - Visual beats missing canonical `motion` plans trigger actionable validation errors (`Missing required canonical motion plan`).
+  - Malformed movements, intensities, or out-of-bound focal coordinates are flagged with explicit scene and beat indices.
+  - Storyboards with missing or obsolete motion receive `isValid: false`, causing `StoryboardOutputView` to display a prominent validation error banner.
+  - Video detail page (`src/app/videos/[id]/page.tsx`) uses `isBlockedByInvalidStoryboard` to disable "Approve & Next →" and "Run All Steps" buttons, preventing invalid execution while preserving regeneration via standard pipeline reruns.
+  - Zero synthetic fallback motion plans are fabricated.
+
+### 4. Visual Beat Motion Controls (`src/components/VisualBeatCard.tsx`)
+- **Compact & Canonical Motion Editing**:
+  - Camera movement dropdown featuring all 8 canonical movements with descriptive labels.
+  - Motion intensity dropdown (`Subtle`, `Moderate`, `Dramatic`).
+  - Communicates inline when `static` movement is selected that intensity has no visual effect (scale locked to 1.000).
+  - Optional normalized focal coordinate inputs (`X: 0.00 – 1.00`, `Y: 0.00 – 1.00`) with quick preset buttons:
+    - `Auto Framing`: Clears coordinates so the backend applies deterministic center defaults (`0.50, 0.42`) safely above subtitles.
+    - `Center Safe Zone (0.50, 0.42)`: Explicitly anchors coordinates at the cinematic default.
+  - Interactive click-to-frame crosshair selector on 9:16 portrait image thumbnails in edit mode, mapping directly to normalized coordinates.
+
+### 5. Planned vs Executed Motion Telemetry
+- **Clear Architectural Distinction**:
+  - **Planned Motion** (Storyboard Beat): Movement, intensity, and planned focal coordinates (or auto framing).
+  - **Executed Motion** (Render Output / Correlated Telemetry): Actual executed movement (`animation_type`), intensity, resolved zoom scale (`start_scale → end_scale`), viewport translation coordinates (`start_coords → end_coords`), duration in seconds, and frame counts.
+  - `RenderOutputView` displays frozen visual style `motion_scale` (from `meta.motion_scale`) in the stats header and correlates planned vs executed motion records in telemetry listings.
+  - `StoryboardTimeline` beat inspector displays planned motion and executed animation records side-by-side.
+
+### 6. Storyboard PATCH Serialization & Selective Downstream Invalidation
+- **Immutable Beat Updates & Non-Motion Field Preservation**:
+  - `updateBeatInScene` supports updating `motion: BeatMotionPlan` immutably, preserving sibling beats, exact beat identities, and scene narration.
+  - In `VisualBeatCard.tsx`, `handleSave` performs selective field comparison against the original beat, serializing only genuinely modified fields. When editing motion only, non-motion fields are left untouched, ensuring backend `classify_storyboard_changes` classifies the change as `motion_only`.
+- **Backend Selective Invalidation Synchronization (Phase 2E.1 / 2E.2)**:
+  - For motion-only edits:
+    - **Images & Voiceover**: Status (`done`) and asset outputs (image files, prompt hashes, WAV files, speech alignment caches) are completely preserved.
+    - **Render & Subtitles**: Invalidated to `stale`; `video.output_path` and `captioned_video_path` are cleared.
+    - Completed video download and watch preview buttons are reset to prevent outdated video from being presented as current.
+  - **No-Op Edits**: When saved without modifications, backend `classify_storyboard_changes` classifies the payload as `no_op`, leaving all downstream steps and outputs intact.
+  - **Upstream Active Job Fencing**: If an upstream job (`script`, `storyboard`, `images`, `voiceover`) is running or queued, backend `PipelineError` ("Cannot modify storyboard motion while upstream generation jobs are active") is displayed prominently via the video detail alert banner.
+
+---
+
+## Phase 2E.2: Final Canonical Motion Frontend Cleanup
+
+### 1. Canonical Type Synchronization & Strict Guarantees (`src/lib/types.ts`)
+- Defined canonical validated interfaces:
+  - `ValidatedBeatMotionPlan`: Guarantees non-null canonical `movement: MotionMovement` and `intensity: MotionIntensity`, with optional normalized `focal_x`, `focal_y`.
+  - `ValidatedVisualBeat`: Extends `VisualBeat` with guaranteed non-null string `id`, sequential `order`, non-empty `narration_text`, `visual_intent`, and `motion: ValidatedBeatMotionPlan`.
+  - `ValidatedStoryboardScene`: Guarantees non-empty `visual_beats: ValidatedVisualBeat[]`.
+  - `ValidatedStoryboardData` and `ValidatedStoryboard`: Storyboard schemas where every scene and beat is strictly validated.
+- Parsing and validation (`parseAndValidateStoryboard` in `src/lib/storyboard.ts`) fails closed with actionable validation errors if any beat lacks valid canonical motion, preventing silent fallback synthesis or degraded execution.
+
+### 2. Complete Removal of Remaining Legacy Interfaces
+- **Removed Deprecated Camera Interfaces**:
+  - Deleted `CameraDirection` interface entirely from `src/lib/types.ts`.
+  - Removed deprecated `camera?: CameraDirection | null` from `StoryboardBeat`.
+- **Removed Obsolete Scene-Level Visual Fields**:
+  - Removed `image_prompt`, `shot_type`, `camera_angle`, `focal_point`, `visual_technique`, and `final_prompt` from `StoryboardScene` interface in `src/lib/types.ts`.
+  - Cleaned up `parseAndValidateStoryboard` to exclude obsolete scene-level visual fields from parsed scene objects.
+  - Updated `updateSceneInList` signature to restrict scene updates strictly to legitimate narrative context (`narration`, `visual_intent`), directing visual and shot edits exclusively to `updateBeatInScene`.
+  - Replaced legacy fallback in `StoryboardOutputView.tsx` with an explicit missing-beats alert banner when visual beats are absent.
+  - Updated `ImagesOutputView.tsx` to read `shot_type` exclusively from `VisualBeat`.
+  - Cleaned up obsolete tests in `tests/phase-1c-contract.test.ts`, `tests/storyboard-beats.test.ts`, and `tests/storyboard-timeline.test.ts`.
+
+### 3. Correct 9:16 Focal Coordinate Interaction & Crosshair Round-Trip
+- **Canonical Canvas Reference Space**:
+  - Focal coordinates $(focal\_x, focal\_y)$ refer directly to the prepared 9:16 portrait canvas ($2160 \times 3840$ intermediate before zoompan) normalized in $[0.0, 1.0]$.
+  - In `VisualBeatCard.tsx`, interactive click-to-frame uses a centered 9:16 container with `object-fit: cover`.
+  - Coordinate calculation: $focal\_x = x_{click} / w_{container}$, $focal\_y = y_{click} / h_{container}$.
+  - Removed artificial $[0.05, 0.95]$ frontend clamping; coordinates span the full canonical $[0.00, 1.00]$ range and round consistently to 2 decimals.
+  - Crosshair position matches stored canonical coordinates across $[0\%, 100\%]$ directly.
+  - "Auto Framing" explicitly clears focal coordinates (`""` / `null`) rather than inserting hardcoded defaults, letting the backend apply deterministic safe defaults $(0.50, 0.42)$.
+  - Clear user guidance: "Focal coordinates are planned framing anchors; actual camera viewport positions remain subject to backend crop safety."
+
+---
+
 ## Testing & Quality Assurance
 
-- **Test Suite**: 252 tests passing across 17 test suites (`npm test`).
-  - Comprehensive Phase 1E contract regression tests in `tests/phase-1e-contract.test.ts`.
+- **Test Suite**: 266 tests passing across 18 test suites (`npm test`).
+  - Comprehensive Phase 2E & 2E.2 canonical motion contract tests in `tests/phase-2e-motion-contract.test.ts` (14 comprehensive test suites).
 - **TypeScript**: Strict type check with `npx tsc --noEmit` (0 errors).
 - **ESLint**: Complete lint check with `npm run lint` (0 errors, 0 warnings).

@@ -822,14 +822,12 @@ test("19. Stage 3.5.5.4 (Req 8): Editing storyboard content does not remove beat
     },
   ];
 
-  // User edits scene narration and image prompt in inline editor
+  // User edits scene narration in inline editor
   const updatedScenes = updateSceneInList(scenes, 1, {
     narration: "Updated narration text",
-    image_prompt: "Updated prompt text",
   });
 
   assert.equal(updatedScenes[0].narration, "Updated narration text");
-  assert.equal(updatedScenes[0].image_prompt, "Updated prompt text");
   assert.equal(updatedScenes[0].visual_beats?.length, 1);
 
   const preservedBeat = updatedScenes[0].visual_beats![0];

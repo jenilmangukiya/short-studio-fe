@@ -1,13 +1,25 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { BeatTelemetryInfo, VisualBeat } from "@/lib/types";
+import type {
+  BeatMotionPlan,
+  BeatTelemetryInfo,
+  MotionIntensity,
+  MotionMovement,
+  VisualBeat,
+} from "@/lib/types";
 import {
   ALLOWED_VISUAL_INTENTS,
   ALLOWED_VISUAL_TECHNIQUES,
+  CANONICAL_MOTION_INTENSITIES,
+  CANONICAL_MOTION_MOVEMENTS,
   getBeatTransitionLabel,
+  getMotionIntensityLabel,
+  getMotionMovementLabel,
   getVisualIntentLabel,
   getVisualTechniqueLabel,
+  MOTION_INTENSITY_LABELS,
+  MOTION_MOVEMENT_LABELS,
   VISUAL_INTENT_LABELS,
   VISUAL_TECHNIQUE_LABELS,
   type VisualIntent,
@@ -45,8 +57,8 @@ export interface VisualBeatCardProps {
 /**
  * Presentation and editing card for an individual canonical VisualBeat.
  * Displays beat ordering, shot type, spoken narration fragment, visual description,
- * camera framing metadata, image sourcing strategy, beat thumbnail, timing lifecycle
- * (distinguishing estimated duration from aligned timing), entity bindings, and prompt.
+ * camera framing metadata, canonical beat motion plan, image sourcing strategy, beat thumbnail,
+ * timing lifecycle (distinguishing estimated duration from aligned timing), entity bindings, and prompt.
  */
 export function VisualBeatCard({
   beat,
@@ -76,6 +88,24 @@ export function VisualBeatCard({
     beat.visual_technique || ""
   );
 
+  // Canonical beat motion editing state
+  const [editMotionMovement, setEditMotionMovement] = useState<MotionMovement | "">(
+    beat.motion?.movement || ""
+  );
+  const [editMotionIntensity, setEditMotionIntensity] = useState<MotionIntensity | "">(
+    beat.motion?.intensity || ""
+  );
+  const [editFocalX, setEditFocalX] = useState<string>(
+    beat.motion?.focal_x !== undefined && beat.motion?.focal_x !== null
+      ? String(beat.motion.focal_x)
+      : ""
+  );
+  const [editFocalY, setEditFocalY] = useState<string>(
+    beat.motion?.focal_y !== undefined && beat.motion?.focal_y !== null
+      ? String(beat.motion.focal_y)
+      : ""
+  );
+
   const [copyPromptStatus, setCopyPromptStatus] = useState<"idle" | "copied" | "failed">("idle");
 
   const handleCopyPrompt = async () => {
@@ -94,15 +124,73 @@ export function VisualBeatCard({
 
   const handleSave = async () => {
     if (!onSaveEdit) return;
-    await onSaveEdit({
-      visual_description: editDescription,
-      image_prompt: editPrompt,
-      shot_type: editShotType,
-      camera_angle: editCameraAngle,
-      focal_point: editFocalPoint,
-      visual_intent: editVisualIntent,
-      visual_technique: editVisualTechnique ? (editVisualTechnique as VisualTechnique) : undefined,
-    });
+
+    // Serialize canonical motion if specified
+    let motionPayload: BeatMotionPlan | undefined = undefined;
+    if (editMotionMovement && editMotionIntensity) {
+      const parsedX = editFocalX.trim() !== "" ? parseFloat(editFocalX) : null;
+      const parsedY = editFocalY.trim() !== "" ? parseFloat(editFocalY) : null;
+      motionPayload = {
+        movement: editMotionMovement as MotionMovement,
+        intensity: editMotionIntensity as MotionIntensity,
+        focal_x: parsedX !== null && Number.isFinite(parsedX) ? Math.max(0.0, Math.min(1.0, parsedX)) : null,
+        focal_y: parsedY !== null && Number.isFinite(parsedY) ? Math.max(0.0, Math.min(1.0, parsedY)) : null,
+      };
+    }
+
+    const updates: Partial<VisualBeat> = {};
+
+    // Only include non-motion fields if they have genuinely changed to preserve motion-only classification
+    const origDesc = (beat.visual_description || "").trim();
+    if (editDescription.trim() !== origDesc) {
+      updates.visual_description = editDescription.trim();
+    }
+
+    const origPrompt = (beat.image_prompt || "").trim();
+    if (editPrompt.trim() !== origPrompt && editPrompt.trim() !== origDesc) {
+      updates.image_prompt = editPrompt.trim();
+    }
+
+    const origShotType = (beat.shot_type || "").trim();
+    if (editShotType.trim() !== origShotType) {
+      updates.shot_type = editShotType.trim() || undefined;
+    }
+
+    const origCameraAngle = (beat.camera_angle || "").trim();
+    if (editCameraAngle.trim() !== origCameraAngle) {
+      updates.camera_angle = editCameraAngle.trim() || undefined;
+    }
+
+    const origFocalPoint = (beat.focal_point || "").trim();
+    if (editFocalPoint.trim() !== origFocalPoint) {
+      updates.focal_point = editFocalPoint.trim() || undefined;
+    }
+
+    if (editVisualIntent !== beat.visual_intent) {
+      updates.visual_intent = editVisualIntent;
+    }
+
+    const origTech = beat.visual_technique || "";
+    if (editVisualTechnique !== origTech) {
+      updates.visual_technique = editVisualTechnique ? (editVisualTechnique as VisualTechnique) : undefined;
+    }
+
+    if (motionPayload !== undefined) {
+      updates.motion = motionPayload;
+    }
+
+    await onSaveEdit(updates);
+  };
+
+  const handleFocalClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const rawX = (e.clientX - rect.left) / rect.width;
+    const rawY = (e.clientY - rect.top) / rect.height;
+    const clampedX = Math.max(0.0, Math.min(1.0, rawX));
+    const clampedY = Math.max(0.0, Math.min(1.0, rawY));
+    setEditFocalX(clampedX.toFixed(2));
+    setEditFocalY(clampedY.toFixed(2));
   };
 
   // Timing resolution: distinguish aligned from estimated
@@ -212,6 +300,38 @@ export function VisualBeatCard({
           {beat.shot_type && (
             <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200">
               {beat.shot_type}
+            </span>
+          )}
+
+          {/* Planned Camera Motion Badge */}
+          {beat.motion ? (
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200"
+              title={`Planned Motion: ${getMotionMovementLabel(beat.motion.movement)}, Intensity: ${getMotionIntensityLabel(beat.motion.intensity)}${
+                beat.motion.focal_x !== undefined && beat.motion.focal_x !== null && beat.motion.focal_y !== undefined && beat.motion.focal_y !== null
+                  ? `, Focal Anchor: (${beat.motion.focal_x.toFixed(2)}, ${beat.motion.focal_y.toFixed(2)})`
+                  : " (Auto Framing)"
+              }`}
+            >
+              <span>🎬</span>
+              <span>{getMotionMovementLabel(beat.motion.movement)}</span>
+              <span className="text-indigo-300">•</span>
+              <span className="font-normal capitalize">{beat.motion.intensity}</span>
+              {beat.motion.focal_x !== undefined && beat.motion.focal_x !== null && beat.motion.focal_y !== undefined && beat.motion.focal_y !== null ? (
+                <span className="font-mono text-[9px] text-indigo-500">
+                  ({beat.motion.focal_x.toFixed(2)}, {beat.motion.focal_y.toFixed(2)})
+                </span>
+              ) : (
+                <span className="text-[9px] text-indigo-400 font-normal italic">Auto</span>
+              )}
+            </span>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300"
+              title="Obsolete storyboard: missing canonical beat motion plan. Regeneration required."
+            >
+              <span>⚠️</span>
+              <span>Missing Motion Plan</span>
             </span>
           )}
 
@@ -353,7 +473,7 @@ export function VisualBeatCard({
             </div>
             <div>
               <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                Focal Point
+                Focal Point (Subject Description)
               </label>
               <input
                 type="text"
@@ -362,6 +482,173 @@ export function VisualBeatCard({
                 placeholder="e.g. subject, facial reaction"
                 className="w-full px-2.5 py-1 text-xs rounded border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
               />
+            </div>
+          </div>
+
+          {/* Canonical Camera Motion Controls */}
+          <div className="rounded-lg bg-white border border-indigo-200 p-3 space-y-2.5">
+            <div className="flex items-center justify-between pb-1 border-b border-indigo-100">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+                <span>🎬</span> Canonical Camera Motion
+              </span>
+              {editMotionMovement === "static" ? (
+                <span className="text-[10px] text-amber-600 font-medium">
+                  ℹ️ Intensity has no visual effect for static hold
+                </span>
+              ) : (
+                <span className="text-[10px] text-slate-400">
+                  Required: Movement & Intensity
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Movement Direction
+                </label>
+                <select
+                  value={editMotionMovement}
+                  onChange={(e) => setEditMotionMovement(e.target.value as MotionMovement)}
+                  className="w-full px-2.5 py-1 text-xs rounded border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                >
+                  <option value="" disabled>Select Camera Movement</option>
+                  {CANONICAL_MOTION_MOVEMENTS.map((mv) => (
+                    <option key={mv} value={mv}>
+                      {MOTION_MOVEMENT_LABELS[mv]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Intensity
+                </label>
+                <select
+                  value={editMotionIntensity}
+                  onChange={(e) => setEditMotionIntensity(e.target.value as MotionIntensity)}
+                  disabled={editMotionMovement === "static"}
+                  className="w-full px-2.5 py-1 text-xs rounded border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50 disabled:bg-slate-100"
+                >
+                  <option value="" disabled>Select Intensity</option>
+                  {CANONICAL_MOTION_INTENSITIES.map((int) => (
+                    <option key={int} value={int}>
+                      {MOTION_INTENSITY_LABELS[int]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Focal Anchor Controls & Interactive Click-to-Frame */}
+            <div className="pt-1">
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Optional Focal Coordinates (Normalized 0.00 – 1.00)
+                </label>
+                <div className="flex items-center gap-1.5 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditFocalX("");
+                      setEditFocalY("");
+                    }}
+                    className="text-indigo-600 hover:text-indigo-800 underline cursor-pointer"
+                  >
+                    Auto Framing
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditFocalX("0.50");
+                      setEditFocalY("0.42");
+                    }}
+                    className="text-indigo-600 hover:text-indigo-800 underline cursor-pointer"
+                  >
+                    Center Safe Zone (0.50, 0.42)
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                {/* Interactive Portrait Box if image is available */}
+                {videoId && resolvedImage.isAvailable && (
+                  <div
+                    onClick={handleFocalClick}
+                    className="relative w-12 sm:w-14 aspect-[9/16] rounded border border-indigo-300 bg-slate-900 cursor-crosshair overflow-hidden shrink-0 group select-none shadow-2xs"
+                    title="Click anywhere to set focal anchor point"
+                  >
+                    <AuthenticatedImage
+                      videoId={videoId}
+                      beatId={resolvedImage.resolvedBeatId || beat.id}
+                      sceneIndex={resolvedImage.resolvedSceneIndex ?? undefined}
+                      alt="Focal framing target"
+                      className="w-full h-full object-cover opacity-75 group-hover:opacity-90 transition pointer-events-none"
+                    />
+                    {editFocalX.trim() !== "" && editFocalY.trim() !== "" ? (
+                      <div
+                        className="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-indigo-600 shadow-md pointer-events-none"
+                        style={{
+                          left: `${Math.max(0, Math.min(100, parseFloat(editFocalX) * 100))}%`,
+                          top: `${Math.max(0, Math.min(100, parseFloat(editFocalY) * 100))}%`,
+                        }}
+                      />
+                    ) : (
+                      <div
+                        className="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-white bg-indigo-500/60 pointer-events-none"
+                        style={{ left: "50%", top: "42%" }}
+                        title="Default framing (0.50, 0.42)"
+                      />
+                    )}
+                  </div>
+                )}
+
+                <div className="flex-1 space-y-1">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-2 flex items-center text-[10px] font-mono text-slate-400">
+                          X:
+                        </span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.00"
+                          max="1.00"
+                          value={editFocalX}
+                          onChange={(e) => setEditFocalX(e.target.value)}
+                          placeholder="Auto (0.50)"
+                          className="w-full pl-6 pr-2 py-1 text-xs font-mono rounded border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-2 flex items-center text-[10px] font-mono text-slate-400">
+                          Y:
+                        </span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.00"
+                          max="1.00"
+                          value={editFocalY}
+                          onChange={(e) => setEditFocalY(e.target.value)}
+                          placeholder="Auto (0.42)"
+                          className="w-full pl-6 pr-2 py-1 text-xs font-mono rounded border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-slate-500 italic">
+                    {editFocalX.trim() === "" && editFocalY.trim() === ""
+                      ? "Automatic framing: backend applies safe center defaults (0.50, 0.42) above subtitle zone."
+                      : "Focal coordinates are planned framing anchors; actual camera viewport positions remain subject to backend crop safety."}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -586,22 +873,65 @@ export function VisualBeatCard({
 
             {/* Render Execution Metadata (when rendered) */}
             {telemetry?.status === "rendered" && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px]">
-                  <span className="text-emerald-600 font-bold">🎬 Motion:</span>{" "}
-                  {telemetry.animation?.animation_type || "zoom-in"}
-                </span>
-                {telemetry.frames ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-mono">
-                    <span className="text-emerald-600 font-bold">Frames:</span> {telemetry.frames}
-                    {telemetry.durationSeconds ? ` (${telemetry.durationSeconds.toFixed(2)}s)` : ""}
+              <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 p-2.5 text-xs space-y-1.5 shadow-2xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
+                    <span>🎬</span> Executed Motion Telemetry
                   </span>
-                ) : null}
-                {telemetry.feasibilityStatus && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 text-slate-700 border border-slate-200 text-[10px]">
-                    <span className="text-slate-400">Feasibility:</span> {telemetry.feasibilityStatus}
-                  </span>
-                )}
+                  {telemetry.frames ? (
+                    <span className="font-mono text-[10px] text-emerald-700 font-semibold">
+                      {telemetry.durationSeconds ? `${telemetry.durationSeconds.toFixed(2)}s` : ""} ({telemetry.frames} frames)
+                    </span>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10px]">
+                  <div className="bg-white/80 p-1.5 rounded border border-emerald-100">
+                    <span className="text-slate-400 block font-medium">Executed Movement:</span>
+                    <span className="font-semibold text-emerald-900 font-mono">
+                      {telemetry.animation?.animation_type || "—"}
+                    </span>
+                    {telemetry.animation?.intensity && (
+                      <span className="text-slate-500 font-normal"> ({telemetry.animation.intensity})</span>
+                    )}
+                  </div>
+                  <div className="bg-white/80 p-1.5 rounded border border-emerald-100">
+                    <span className="text-slate-400 block font-medium">Resolved Zoom:</span>
+                    <span className="font-semibold text-emerald-900 font-mono">
+                      {telemetry.animation?.start_scale !== undefined && telemetry.animation?.end_scale !== undefined
+                        ? `${telemetry.animation.start_scale.toFixed(2)}x → ${telemetry.animation.end_scale.toFixed(2)}x`
+                        : "1.00x"}
+                    </span>
+                  </div>
+                  <div className="bg-white/80 p-1.5 rounded border border-emerald-100">
+                    <span className="text-slate-400 block font-medium">Viewport Center:</span>
+                    <span className="font-semibold text-emerald-900 font-mono">
+                      {telemetry.animation?.start_coords && telemetry.animation?.end_coords
+                        ? `(${telemetry.animation.start_coords[0]?.toFixed(2)}, ${telemetry.animation.start_coords[1]?.toFixed(2)}) → (${telemetry.animation.end_coords[0]?.toFixed(2)}, ${telemetry.animation.end_coords[1]?.toFixed(2)})`
+                        : telemetry.animation?.focal_coords
+                        ? `Anchor: (${telemetry.animation.focal_coords[0]?.toFixed(2)}, ${telemetry.animation.focal_coords[1]?.toFixed(2)})`
+                        : "Center"}
+                    </span>
+                  </div>
+                </div>
+                {/* Comparison with Planned Motion */}
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-emerald-100/80 text-[10px] text-emerald-900">
+                  <span className="text-slate-500 font-medium">Planned:</span>
+                  {beat.motion ? (
+                    <span className="font-mono">
+                      {getMotionMovementLabel(beat.motion.movement)} • {getMotionIntensityLabel(beat.motion.intensity)}
+                      {beat.motion.focal_x !== undefined && beat.motion.focal_x !== null && beat.motion.focal_y !== undefined && beat.motion.focal_y !== null
+                        ? ` [anchor: ${beat.motion.focal_x.toFixed(2)}, ${beat.motion.focal_y.toFixed(2)}]`
+                        : " [auto framing]"}
+                    </span>
+                  ) : (
+                    <span className="text-amber-700 italic">No planned motion recorded</span>
+                  )}
+                  {telemetry.feasibilityStatus && (
+                    <span className="ml-auto inline-flex items-center px-1.5 py-0.5 rounded bg-white text-slate-600 border border-emerald-100 text-[9px]">
+                      Feasibility: {telemetry.feasibilityStatus}
+                    </span>
+                  )}
+                </div>
               </div>
             )}
 

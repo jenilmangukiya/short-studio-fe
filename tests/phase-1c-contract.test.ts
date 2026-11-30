@@ -245,14 +245,10 @@ test("Phase 1C — Invalid visual technique rejection in parsing and validation"
   assert.ok(validated);
   assert.equal(validated.scenes.length, 2);
 
-  // Scene 1: valid technique preserved
-  assert.equal(validated.scenes[0].visual_technique, "cutaway");
+  // Beat 1: valid technique preserved
   assert.equal(validated.scenes[0].visual_beats?.[0].visual_technique, "cutaway");
   // Beat 2 had invalid technique, so it falls back to scene technique ("cutaway")
   assert.equal(validated.scenes[0].visual_beats?.[1].visual_technique, "cutaway");
-
-  // Scene 2: invalid top-level technique is rejected (undefined)
-  assert.equal(validated.scenes[1].visual_technique, undefined);
 });
 
 // ============================================================================
@@ -404,7 +400,6 @@ test("Phase 1C — Storyboard parsing and editing preserves entity bindings and 
   // Scene 2 spatial_cutaway transition and bindings
   const s2 = parsed.scenes[1];
   assert.equal(s2.transition_from_previous, "spatial_cutaway");
-  assert.equal(s2.visual_technique, "cutaway");
   assert.equal(s2.entity_bindings?.environment_id, "env_exterior_fuselage");
   assert.equal(s2.entity_bindings?.concept_id, "concept_aerodynamic_stall");
   assert.equal(s2.visual_beats?.[0].transition_from_previous, "spatial_cutaway");
@@ -413,13 +408,11 @@ test("Phase 1C — Storyboard parsing and editing preserves entity bindings and 
   const updatedScenes = updateSceneInList(parsed.scenes, 2, {
     narration: "Simultaneously, severe rime ice choked the sensor.",
     visual_intent: "mechanism_explanation",
-    visual_technique: "cutaway",
   });
 
   const updatedScene2 = updatedScenes[1];
   assert.equal(updatedScene2.narration, "Simultaneously, severe rime ice choked the sensor.");
   assert.equal(updatedScene2.visual_intent, "mechanism_explanation");
-  assert.equal(updatedScene2.visual_technique, "cutaway");
   assert.equal(updatedScene2.transition_from_previous, "spatial_cutaway");
   assert.deepEqual(updatedScene2.entity_bindings, {
     ...entityBindings,
@@ -451,11 +444,11 @@ test("Phase 1C — StoryboardBeat matches canonical backend contract", () => {
     },
     transition_from_previous: "establishing",
     continuity_intent: "Establish setting scale",
-    camera: {
-      shot_type: "extreme_wide",
-      camera_angle: "low_angle",
-      focal_point_description: "Massive towering volcanic ash column",
-      movement_type: "pull_out",
+    motion: {
+      movement: "pull_out",
+      intensity: "moderate",
+      focal_x: 0.5,
+      focal_y: 0.42,
     },
     character_state: null,
     environment_state_override: "ash twilight with red glow",
@@ -475,6 +468,7 @@ test("Phase 1C — StoryboardBeat matches canonical backend contract", () => {
   assert.equal(beat.visual_technique, "cinematic_illustration");
   assert.equal(beat.entity_bindings.environment_id, "env_sumbawa_caldera");
   assert.equal(beat.transition_from_previous, "establishing");
-  assert.equal(beat.camera.shot_type, "extreme_wide");
+  assert.equal(beat.motion?.movement, "pull_out");
+  assert.equal(beat.motion?.intensity, "moderate");
   assert.equal(beat.foley_cues?.[0].foley_id, "foley_distant_rumble");
 });

@@ -457,7 +457,7 @@ export function ImagesOutputView({
           const matchingBeat = entry.matchingBeat;
           const sceneIndex = entry.index;
           const narration = matchingBeat?.narration_text || sbScene?.narration || "";
-          const shotType = matchingBeat?.shot_type || sbScene?.shot_type;
+          const shotType = matchingBeat?.shot_type;
           const shortHash = item?.prompt_hash ? item.prompt_hash.slice(0, 8) : "";
           const durationSec = matchingBeat?.duration_seconds ?? sbScene?.est_seconds;
 
@@ -763,7 +763,7 @@ export function ImagesOutputView({
           item={previewScene}
           allItems={items.filter((it) => it.status === "ok" && it.file)}
           narrationSnippet={currentPreviewBeat?.narration_text || currentPreviewStoryboard?.narration}
-          shotType={currentPreviewBeat?.shot_type || currentPreviewStoryboard?.shot_type}
+          shotType={currentPreviewBeat?.shot_type}
           isOpen={Boolean(previewScene)}
           onClose={() => setPreviewScene(null)}
           onSelectScene={(newItem) => setPreviewScene(newItem)}

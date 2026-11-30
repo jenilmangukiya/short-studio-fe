@@ -63,7 +63,6 @@ test("1. Legacy scenes without visual_beats parse successfully", () => {
   // Both scenes should parse correctly without visual_beats
   assert.equal(parsed.scenes[0].index, 1);
   assert.equal(parsed.scenes[0].narration, "Scene one narration text.");
-  assert.equal(parsed.scenes[0].shot_type, "medium");
   assert.equal(parsed.scenes[0].est_seconds, 5.0);
   assert.equal(parsed.scenes[0].visual_beats, undefined);
 
@@ -155,18 +154,8 @@ test("2. Valid VisualBeat data is retained, including timing, image strategy, an
 
   const scene = parsed.scenes[0];
   assert.equal(scene.visual_purpose, "Explain turbine durability");
-  assert.equal(scene.camera_angle, "eye-level");
-  assert.equal(scene.focal_point, "combustion chamber");
-  assert.equal(scene.visual_technique, "diagram");
   assert.equal(scene.environment, "jet engine housing");
   assert.equal(scene.uses_anchor, true);
-  assert.equal(scene.final_prompt, "Cinematic realism. Interior cross-section of a high-bypass turbofan.");
-  assert.deepEqual(scene.animation, {
-    animation_type: "zoom-in",
-    start_scale: 1.0,
-    end_scale: 1.08,
-    intensity: "subtle",
-  });
 
   assert.ok(Array.isArray(scene.visual_beats));
   assert.equal(scene.visual_beats.length, 2);
@@ -235,29 +224,19 @@ test("3. Editing narration preserves all unrelated scene properties", () => {
   assert.equal(updated.narration, "Updated narration with new script text.");
 
   // All other fields must be strictly preserved
-  assert.equal(updated.image_prompt, "Original visual prompt.");
-  assert.equal(updated.shot_type, "medium");
   assert.equal(updated.est_seconds, 4.0);
-  assert.equal(updated.camera_angle, "top-down");
-  assert.equal(updated.focal_point, "center target");
   assert.equal(updated.environment, "studio");
   assert.equal(updated.uses_anchor, true);
-  assert.equal(updated.final_prompt, "Composed prompt string");
-  assert.deepEqual(updated.animation, { animation_type: "pan-left" });
   assert.deepEqual(updated.visual_beats, originalScene.visual_beats);
   assert.equal(updated.custom_field, "must_survive");
 });
 
-test("4. Editing the image prompt preserves all unrelated scene properties", () => {
+test("4. Editing scene narration preserves all unrelated scene properties and visual beats", () => {
   const originalScene: StoryboardScene = {
     visual_intent: "establishing",
     index: 2,
     narration: "Keep this narration exactly as is.",
-    image_prompt: "Initial prompt text.",
-    shot_type: "aerial",
     est_seconds: 6.0,
-    camera_angle: "high-angle",
-    final_prompt: "Initial full prompt",
     visual_beats: [
       {
         visual_intent: "establishing",
@@ -271,20 +250,18 @@ test("4. Editing the image prompt preserves all unrelated scene properties", () 
   };
 
   const updatedScenes = updateSceneInList([originalScene], 2, {
-    image_prompt: "  New refined image prompt text with studio lighting.  ",
+    narration: "New refined narration text for scene 2.",
   });
 
   assert.equal(updatedScenes.length, 1);
   const updated = updatedScenes[0];
 
-  // Only image_prompt should change
-  assert.equal(updated.image_prompt, "New refined image prompt text with studio lighting.");
+  // Only narration should change
+  assert.equal(updated.narration, "New refined narration text for scene 2.");
 
   // All other fields preserved
-  assert.equal(updated.narration, "Keep this narration exactly as is.");
-  assert.equal(updated.shot_type, "aerial");
-  assert.equal(updated.camera_angle, "high-angle");
-  assert.equal(updated.final_prompt, "Initial full prompt");
+  assert.equal(updated.index, 2);
+  assert.equal(updated.est_seconds, 6.0);
   assert.deepEqual(updated.visual_beats, originalScene.visual_beats);
 });
 
@@ -321,10 +298,10 @@ test("5. Unknown future scene metadata survives parsing and saving", () => {
 
   // Step 2: Edit a field and verify preservation
   const updated = updateSceneInList(parsed.scenes, 1, {
-    shot_type: "medium-wide",
+    narration: "A modernized maglev train races across the neon skyline.",
   });
 
-  assert.equal(updated[0].shot_type, "medium-wide");
+  assert.equal(updated[0].narration, "A modernized maglev train races across the neon skyline.");
   assert.equal(updated[0].future_lens_focal_mm, 85);
   assert.equal(updated[0].ai_post_processing_mode, "hdr_enhance");
   assert.equal(updated[0].volumetric_fog_density, 0.75);
@@ -419,7 +396,6 @@ test("7. The saved payload matches the actual backend update contract", () => {
   // Simulate editing scene 1 in the UI
   const updatedScenes = updateSceneInList(originalScenes, 1, {
     narration: "Edited narration text.",
-    image_prompt: "Edited visual prompt.",
   });
 
   // This is the payload structure sent by StepDetailPanel to api.videos.updateStepContent:
@@ -436,9 +412,6 @@ test("7. The saved payload matches the actual backend update contract", () => {
 
   const payloadScene = backendUpdateBody.storyboard.scenes[0];
   assert.equal(payloadScene.narration, "Edited narration text.");
-  assert.equal(payloadScene.image_prompt, "Edited visual prompt.");
-  assert.equal(payloadScene.shot_type, "medium");
-  assert.equal(payloadScene.camera_angle, "eye-level");
   assert.ok(Array.isArray(payloadScene.visual_beats));
   assert.equal(payloadScene.visual_beats[0].id, "beat_1_1");
   assert.equal(payloadScene.visual_beats[0].image_strategy, "new_image");
@@ -872,8 +845,6 @@ test("20. Existing scene editing preserves visual beats and unrelated metadata",
   assert.equal(updatedScenes[0].visual_beats[0].narration_text, "Original beat narration");
   assert.equal(updatedScenes[0].visual_beats[0].start_time, 0.0);
   assert.equal(updatedScenes[0].visual_beats[0].timing_type, "aligned");
-  assert.equal(updatedScenes[0].camera_angle, "low-angle");
-  assert.equal(updatedScenes[0].focal_point, "cockpit controls");
   assert.deepEqual(updatedScenes[0].custom_meta, { key: "preserved_val" });
 });
 
