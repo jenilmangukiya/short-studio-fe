@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState, useMemo, Suspense } from "react";
+import { use, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -118,10 +118,45 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
 
   const invalidateVideoQueries = () => {
     queryClient.invalidateQueries({ queryKey: ["video", videoId] });
+    queryClient.invalidateQueries({ queryKey: ["video-jobs", videoId] });
     queryClient.invalidateQueries({ queryKey: ["video-audio", videoId] });
     queryClient.invalidateQueries({ queryKey: ["video-blob", videoId] });
     queryClient.invalidateQueries({ queryKey: ["video-subtitles", videoId] });
   };
+
+  // Poll background jobs while video pipeline has started and a job/step is active
+  const hasStartedSteps = (video?.steps?.length ?? 0) > 0;
+  const isAnyVideoStepRunning = (video?.steps ?? []).some((s) => s.status === "running");
+  const { data: jobs } = useQuery({
+    queryKey: ["video-jobs", videoId],
+    queryFn: () => api.videos.listJobs(videoId),
+    enabled: Boolean(videoId) && hasStartedSteps,
+    refetchInterval: isAnyVideoStepRunning ? 2000 : false,
+  });
+
+  // Track render and storyboard step transitions from running -> finished to refresh media/job queries immediately
+  const renderStepStatus = video?.steps?.find((s) => s.name === "render")?.status;
+  const prevRenderStatusRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const prev = prevRenderStatusRef.current;
+    prevRenderStatusRef.current = renderStepStatus;
+    if (prev === "running" && renderStepStatus && renderStepStatus !== "running") {
+      queryClient.invalidateQueries({ queryKey: ["video-blob", videoId] });
+      queryClient.invalidateQueries({ queryKey: ["video-subtitles", videoId] });
+      queryClient.invalidateQueries({ queryKey: ["video-jobs", videoId] });
+    }
+  }, [renderStepStatus, queryClient, videoId]);
+
+  const sbStepStatus = video?.steps?.find((s) => s.name === "storyboard")?.status;
+  const prevSbStatusRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const prev = prevSbStatusRef.current;
+    prevSbStatusRef.current = sbStepStatus;
+    if (prev === "running" && sbStepStatus && sbStepStatus !== "running") {
+      queryClient.invalidateQueries({ queryKey: ["video-jobs", videoId] });
+      queryClient.invalidateQueries({ queryKey: ["video-blob", videoId] });
+    }
+  }, [sbStepStatus, queryClient, videoId]);
 
   // Mutations
   const startMutation = useMutation({
@@ -285,7 +320,8 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
     ? "Approve & Next →"
     : "Next step";
 
-  // Check if storyboard has missing, empty, or malformed visual beats
+  // Check if storyboard has missing, empty, or malformed visual beats / audio intentions
+  // or if Video Bible audio direction changed (audio_direction_stale)
   const isStoryboardInvalid = useMemo(() => {
     const sbStep = steps.find((s) => s.name?.toLowerCase() === "storyboard");
     if (!sbStep?.output) return false;
@@ -293,12 +329,21 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
     return Boolean(validated && !validated.isValid);
   }, [steps]);
 
+  const isStoryboardAudioDirectionStale = useMemo(() => {
+    const sbStep = steps.find((s) => s.name?.toLowerCase() === "storyboard");
+    const out = sbStep?.output as Record<string, unknown> | undefined;
+    const meta = out?.meta as Record<string, unknown> | undefined;
+    return Boolean(meta?.audio_direction_stale);
+  }, [steps]);
+
   const sbStepPosition = steps.find((s) => s.name?.toLowerCase() === "storyboard")?.position ?? 99;
   const isBlockedByInvalidStoryboard =
-    isStoryboardInvalid &&
+    (isStoryboardInvalid || isStoryboardAudioDirectionStale) &&
     Boolean(
       currentStep &&
-        (currentStep.name?.toLowerCase() === "storyboard" || currentStep.position > sbStepPosition)
+        ((currentStep.name?.toLowerCase() === "storyboard" &&
+          currentStep.status === "awaiting_approval") ||
+          currentStep.position > sbStepPosition)
     );
 
   // Selection handlers
@@ -619,7 +664,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                 </div>
 
                 {/* Completed Video Actions in Header */}
-                {video.status === "completed" && (
+                {video.status === "completed" && !isStoryboardAudioDirectionStale && (
                   <div className="shrink-0 flex flex-wrap items-center gap-2 self-start pt-1">
                     <button
                       type="button"
@@ -705,7 +750,9 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                         }}
                         disabled={isAnyRunning || allDone || isBusy || isBlockedByInvalidStoryboard}
                         title={
-                          isBlockedByInvalidStoryboard
+                          isStoryboardAudioDirectionStale
+                            ? "Audio direction changed (audio_direction_stale). Regenerate the AI Audio Plan on the Storyboard step before proceeding."
+                            : isBlockedByInvalidStoryboard
                             ? "Cannot approve or proceed: Storyboard contains malformed visual beats and must be regenerated."
                             : undefined
                         }
@@ -726,7 +773,9 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                         }}
                         disabled={isAnyRunning || allDone || isBusy || isBlockedByInvalidStoryboard}
                         title={
-                          isBlockedByInvalidStoryboard
+                          isStoryboardAudioDirectionStale
+                            ? "Audio direction changed (audio_direction_stale). Regenerate the AI Audio Plan on the Storyboard step before proceeding."
+                            : isBlockedByInvalidStoryboard
                             ? "Cannot proceed: Storyboard contains malformed visual beats and must be regenerated."
                             : undefined
                         }
@@ -742,7 +791,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
           </div>
 
           {/* Collapsible Video Preview Hero when Completed & Expanded */}
-          {video.status === "completed" && isPreviewExpanded && (
+          {video.status === "completed" && !isStoryboardAudioDirectionStale && isPreviewExpanded && (
             <div className="rounded-2xl border border-indigo-200 bg-gradient-to-b from-indigo-50/60 to-white p-6 shadow-xs flex flex-col items-center">
               <div className="w-full max-w-xl flex items-center justify-between pb-3 mb-5 border-b border-indigo-100">
                 <div className="flex items-center gap-2">
@@ -830,6 +879,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                   step={selectedStep}
                   allSteps={sortedSteps}
                   isAnyRunning={isAnyRunning}
+                  jobs={jobs ?? []}
                   videoId={videoId}
                   topic={video.topic}
                   visualStyleSnapshot={video.visual_style_snapshot}
@@ -846,6 +896,13 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                   }}
                   onRollback={async (stepName, version) => {
                     await rollbackMutation.mutateAsync({ stepName, version });
+                  }}
+                  onTriggerStandardRender={async () => {
+                    const rStep = sortedSteps.find((s) => s.name === "render");
+                    if (rStep && rStep.status !== "pending" && rStep.status !== "stale") {
+                      await rerunMutation.mutateAsync({ stepName: "render" });
+                    }
+                    await nextMutation.mutateAsync();
                   }}
                 />
               )}

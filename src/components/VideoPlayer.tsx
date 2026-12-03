@@ -5,6 +5,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { StepOut, SubtitleData, SubtitleStyleId, VideoDetail } from "@/lib/types";
 import { useObjectUrl } from "@/lib/object-url";
+import {
+  computeCaptionedVideoVersion,
+  computeUncaptionedVideoVersion,
+} from "@/lib/audio";
 import { SubtitleOverlay } from "./SubtitleOverlay";
 
 interface VideoPlayerProps {
@@ -19,8 +23,10 @@ interface VideoPlayerProps {
   videoVersion?: string | null;
   subtitlesVersion?: string | null;
   initialSubtitles?: SubtitleData | null;
+  steps?: StepOut[];
   // Subtitle style preview props
   useSubtitleOverlay?: boolean;
+  previewUncaptioned?: boolean;
   previewStyleId?: SubtitleStyleId | null;
   appliedStyleId?: SubtitleStyleId | null;
 }
@@ -37,7 +43,9 @@ export function VideoPlayer({
   videoVersion,
   subtitlesVersion,
   initialSubtitles,
+  steps: propSteps,
   useSubtitleOverlay = false,
+  previewUncaptioned = false,
   previewStyleId,
   appliedStyleId,
 }: VideoPlayerProps) {
@@ -57,7 +65,7 @@ export function VideoPlayer({
     staleTime: 1000 * 2,
   });
 
-  const steps: StepOut[] = videoDetail?.steps ?? [];
+  const steps: StepOut[] = propSteps ?? videoDetail?.steps ?? [];
   const hasSteps = steps.length > 0;
 
   const scriptStep = steps.find((s) => s.name.toLowerCase() === "script");
@@ -104,9 +112,19 @@ export function VideoPlayer({
   );
   const isCaptionedNotBurned = captionedBurnedFlag === false;
 
+  const storyboardMeta = (storyboardStep?.output as Record<string, unknown> | undefined)
+    ?.meta as Record<string, unknown> | undefined;
+  const isStoryboardAudioDirStale = Boolean(storyboardMeta?.audio_direction_stale);
+
   const isCaptionedOutdated =
     !isActivelyProcessing &&
-    Boolean(isStale || hasStaleStep || hasResetWithPreviousSubtitles || isCaptionedNotBurned);
+    Boolean(
+      isStale ||
+        hasStaleStep ||
+        isStoryboardAudioDirStale ||
+        hasResetWithPreviousSubtitles ||
+        isCaptionedNotBurned
+    );
 
   const isRenderDone = !hasSteps
     ? isReady
@@ -135,33 +153,32 @@ export function VideoPlayer({
       isSubtitlesDone
   );
 
+  const renderOutputObj = renderStep?.output as Record<string, unknown> | undefined;
+  const isPendingAudioRemux = Boolean(renderOutputObj?._pending_audio_regeneration);
+
   const isCleanRenderReady = Boolean(
-    videoId && !isActivelyProcessing && isRenderDone && !upstreamOfRender.some((s) => s.status === "stale")
+    videoId &&
+      !isActivelyProcessing &&
+      isRenderDone &&
+      !isStoryboardAudioDirStale &&
+      !upstreamOfRender.some((s) => s.status === "stale")
   );
 
   const resolvedVideoVersion =
-    videoVersion ??
-    `${renderStep?.finished_at ?? "default"}:${renderStep?.revisions_count ?? 0}`;
+    videoVersion ?? computeUncaptionedVideoVersion(renderStep);
 
-  const resolvedSubtitlesVersion =
-    subtitlesVersion ??
-    (typeof subtitlesMeta?.alignment_hash === "string" ? subtitlesMeta.alignment_hash : undefined) ??
-    subtitlesPayload?.alignment_hash ??
-    subtitlesStep?.finished_at ??
-    "default";
-
-  const resolvedCaptionedVersion = [
-    resolvedVideoVersion,
-    resolvedSubtitlesVersion,
-    subtitlesStep?.finished_at ?? "no-sub-finish",
-    subtitlesStep?.revisions_count ?? 0,
-    voiceoverStep?.finished_at ?? "no-vo-finish",
-    scriptStep?.revisions_count ?? 0,
-    storyboardStep?.revisions_count ?? 0,
-  ].join("|");
+  const resolvedCaptionedVersion = computeCaptionedVideoVersion({
+    renderStep,
+    subtitlesStep,
+    voiceoverStep,
+    scriptStep,
+    storyboardStep,
+    fallbackSubtitlesVersion: subtitlesVersion,
+  });
 
   const isRenderOutdated = Boolean(
     isStale ||
+      isStoryboardAudioDirStale ||
       upstreamOfRender.some((s) => s.status === "stale") ||
       renderStep?.status === "stale"
   );
@@ -174,11 +191,12 @@ export function VideoPlayer({
       !isRenderOutdated
   );
 
-  const isOutdatedState = useSubtitleOverlay ? isRenderOutdated : isCaptionedOutdated;
-  const isReadyState = useSubtitleOverlay ? isOverlayPreviewReady : isCaptionedReady;
+  const isUncaptionedMode = Boolean(useSubtitleOverlay || previewUncaptioned);
+  const isOutdatedState = isUncaptionedMode ? isRenderOutdated : isCaptionedOutdated;
+  const isReadyState = isUncaptionedMode ? isOverlayPreviewReady : isCaptionedReady;
   const shouldFetch = isReadyState;
 
-  const queryKey = useSubtitleOverlay
+  const queryKey = isUncaptionedMode
     ? ["video-blob", videoId, "uncaptioned", resolvedVideoVersion]
     : ["video-blob", videoId, "captioned", resolvedCaptionedVersion];
 
@@ -190,9 +208,9 @@ export function VideoPlayer({
     refetch,
   } = useQuery({
     queryKey,
-    queryFn: () => api.videos.getVideoBlob(videoId, !useSubtitleOverlay),
+    queryFn: () => api.videos.getVideoBlob(videoId, !isUncaptionedMode),
     enabled: shouldFetch,
-    staleTime: 1000 * 60 * 15, // 15 mins cache per distinct captioned render version
+    staleTime: 1000 * 60 * 15, // 15 mins cache per distinct generation version
     gcTime: 1000 * 60 * 30,
     retry: 1,
   });
@@ -269,6 +287,8 @@ export function VideoPlayer({
             <p className="text-sm font-semibold text-slate-100">
               {isSubtitlesRunning
                 ? "Burning Synchronized Captions..."
+                : isRenderRunning && isPendingAudioRemux
+                ? "Remuxing Audio Soundtrack..."
                 : isRenderRunning
                 ? "Rendering Video..."
                 : `Running ${runningStep?.name || "pipeline"} step...`}
@@ -276,6 +296,8 @@ export function VideoPlayer({
             <p className="text-xs text-slate-400 mt-1 max-w-[230px]">
               {isSubtitlesRunning
                 ? "Vosk and FFmpeg are aligning narration timestamps and burning subtitles into final_video_captioned.mp4."
+                : isRenderRunning && isPendingAudioRemux
+                ? "Mixing multi-bus soundtrack and losslessly remuxing existing video frames."
                 : "FFmpeg is assembling scenes and voiceover into vertical 1080x1920 MP4."}
             </p>
           </div>
@@ -286,12 +308,12 @@ export function VideoPlayer({
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950 border border-amber-500/30 text-amber-200">
             <span className="text-3xl mb-2">⏳</span>
             <p className="text-sm font-bold text-amber-300">
-              {useSubtitleOverlay ? "Render Output Outdated" : "Captioned Video Outdated"}
+              {isUncaptionedMode ? "Render Output Outdated" : "Captioned Video Outdated"}
             </p>
             <p className="text-xs text-amber-200/80 mt-1.5 max-w-[240px] leading-relaxed">
-              {useSubtitleOverlay
-                ? "Narration or scene data changed. Advance the pipeline to regenerate final_video.mp4 before preview."
-                : "Narration, render, or subtitle data changed. Advance the pipeline to regenerate final_video_captioned.mp4 before playback or export."}
+              {isUncaptionedMode
+                ? "Narration, audio, or scene data changed. Regenerate render before preview."
+                : "Narration, render, or subtitle data changed. Advance the pipeline to regenerate captioned video before playback or export."}
             </p>
           </div>
         )}
@@ -301,17 +323,17 @@ export function VideoPlayer({
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950 text-slate-400">
             <span className="text-3xl mb-2 opacity-60">⏳</span>
             <p className="text-sm font-semibold text-slate-200">
-              {useSubtitleOverlay
+              {isUncaptionedMode
                 ? "Base Video Not Rendered Yet"
                 : isRenderDone && !isSubtitlesDone
                 ? "Captioned Video Pending Subtitles Step"
                 : "Captioned Video Not Rendered Yet"}
             </p>
             <p className="text-xs text-slate-400 mt-1.5 max-w-[235px] leading-relaxed">
-              {useSubtitleOverlay
-                ? "Complete the Render step to generate the base uncaptioned video for style preview."
+              {isUncaptionedMode
+                ? "Complete the Render step to generate the uncaptioned rendered video."
                 : isRenderDone && !isSubtitlesDone
-                ? "Base video is rendered. Run the Subtitles step next to burn synchronized captions into final_video_captioned.mp4."
+                ? "Base video is rendered. Run the Subtitles step next to burn synchronized captions."
                 : "Complete the Render and Subtitles steps to generate the burned-in captioned video."}
             </p>
           </div>
@@ -322,12 +344,12 @@ export function VideoPlayer({
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950 text-slate-400">
             <div className="h-10 w-10 animate-spin rounded-full border-3 border-indigo-500 border-t-transparent mb-3" />
             <p className="text-sm font-semibold text-slate-200">
-              {useSubtitleOverlay ? "Loading Preview Video..." : "Loading Captioned Video..."}
+              {isUncaptionedMode ? "Loading Preview Video..." : "Loading Captioned Video..."}
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              {useSubtitleOverlay
-                ? "Retrieving uncaptioned base video (final_video.mp4)"
-                : "Retrieving burned-in 1080x1920 MP4 (final_video_captioned.mp4)"}
+              {isUncaptionedMode
+                ? "Retrieving authoritative uncaptioned render MP4"
+                : "Retrieving authoritative burned-in captioned MP4"}
             </p>
           </div>
         )}
@@ -422,42 +444,42 @@ export function VideoPlayer({
       )}
 
       {/* Download Action Buttons below player */}
-      {showDownloadButton && !isActivelyProcessing && !isCaptionedOutdated && (isCaptionedReady || isCleanRenderReady) && (
-        <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
-          {/* Primary Action: Download Captioned MP4 with burned-in subtitles */}
-          <button
-            type="button"
-            onClick={() => handleDownload(true)}
-            disabled={!isCaptionedReady || downloadingType !== null || isLoading || isError}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-            title={
-              isCaptionedReady
-                ? "Download final_video_captioned.mp4 with permanent burned-in subtitles"
-                : "Run the Subtitles step to generate the captioned video"
-            }
-          >
-            <span>📥</span>
-            <span>
-              {downloadingType === "captioned"
-                ? "Preparing captioned video..."
-                : "Download Captioned Video (MP4)"}
-            </span>
-          </button>
+      {showDownloadButton &&
+        !isActivelyProcessing &&
+        ((!isCaptionedOutdated && isCaptionedReady) || (!isRenderOutdated && isCleanRenderReady)) && (
+          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+            {/* Primary Action: Download Captioned MP4 with burned-in subtitles */}
+            {!isCaptionedOutdated && isCaptionedReady && (
+              <button
+                type="button"
+                onClick={() => handleDownload(true)}
+                disabled={downloadingType !== null || isLoading || isError}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                title="Download authoritative captioned MP4 with permanent burned-in subtitles"
+              >
+                <span>📥</span>
+                <span>
+                  {downloadingType === "captioned"
+                    ? "Preparing captioned video..."
+                    : "Download Captioned Video (MP4)"}
+                </span>
+              </button>
+            )}
 
-          {/* Secondary Action: Download Clean Original (no subtitles) */}
-          {isCleanRenderReady && (
-            <button
-              type="button"
-              onClick={() => handleDownload(false)}
-              disabled={downloadingType !== null}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-xs border border-slate-700 transition disabled:opacity-50 cursor-pointer"
-              title="Download clean uncaptioned video (final_video.mp4) without burned-in subtitles"
-            >
-              <span>{downloadingType === "original" ? "Preparing clean..." : "Clean (No Subs)"}</span>
-            </button>
-          )}
-        </div>
-      )}
+            {/* Secondary Action: Download Clean Original (no subtitles) */}
+            {!isRenderOutdated && isCleanRenderReady && (
+              <button
+                type="button"
+                onClick={() => handleDownload(false)}
+                disabled={downloadingType !== null}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-xs border border-slate-700 transition disabled:opacity-50 cursor-pointer"
+                title="Download authoritative clean uncaptioned MP4 without burned-in subtitles"
+              >
+                <span>{downloadingType === "original" ? "Preparing clean..." : "Clean (No Subs)"}</span>
+              </button>
+            )}
+          </div>
+        )}
     </div>
   );
 }

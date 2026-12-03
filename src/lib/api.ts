@@ -9,6 +9,12 @@ import type {
   VideoSummary,
   VideoDetail,
   VideoCreate,
+  JobOut,
+  AudioRegenerateRequest,
+  AudioPlanRegenerateRequest,
+  AudioLibraryAssetOut,
+  AudioLibraryListOut,
+  AudioLibraryListParams,
   StepRevision,
   SubtitleData,
   SubtitleStyleOut,
@@ -282,6 +288,35 @@ export const api = {
       });
     },
 
+    async listJobs(id: string): Promise<JobOut[]> {
+      return request<JobOut[]>(`/api/videos/${id}/jobs`, {
+        cache: "no-store",
+      });
+    },
+
+    async regenerateAudio(id: string, body: AudioRegenerateRequest): Promise<VideoDetail> {
+      return request<VideoDetail>(`/api/videos/${id}/audio/regenerate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    },
+
+    async regenerateAudioPlan(
+      id: string,
+      body: AudioPlanRegenerateRequest = {}
+    ): Promise<VideoDetail> {
+      return request<VideoDetail>(`/api/videos/${id}/audio/plan/regenerate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: body.prompt ?? null,
+          force_refresh: Boolean(body.force_refresh),
+          change_summary: body.change_summary ?? null,
+        }),
+      });
+    },
+
     async rerunStep(
       id: string,
       stepName: string,
@@ -457,6 +492,86 @@ export const api = {
 
     async getSubtitleStyles(): Promise<SubtitleStyleOut[]> {
       return request<SubtitleStyleOut[]>("/api/videos/subtitle-styles");
+    },
+  },
+
+  audioLibrary: {
+    async listAssets(params: AudioLibraryListParams = {}): Promise<AudioLibraryListOut> {
+      const sp = new URLSearchParams();
+      if (params.q !== undefined && params.q.trim()) sp.set("q", params.q.trim());
+      if (params.asset_type !== undefined) sp.set("asset_type", params.asset_type);
+      if (params.eligible_only !== undefined) {
+        sp.set("eligible_only", String(params.eligible_only));
+      }
+      if (params.mood !== undefined && params.mood.trim()) sp.set("mood", params.mood.trim());
+      if (params.environment !== undefined && params.environment.trim()) {
+        sp.set("environment", params.environment.trim());
+      }
+      if (params.tag !== undefined && params.tag.trim()) sp.set("tag", params.tag.trim());
+      if (params.loop_suitable !== undefined) {
+        sp.set("loop_suitable", String(params.loop_suitable));
+      }
+      if (params.ids && params.ids.length > 0) {
+        const cleanIds = params.ids.map((id) => id.trim()).filter(Boolean);
+        if (cleanIds.length > 0) {
+          sp.set("ids", cleanIds.join(","));
+        }
+      }
+      if (params.limit !== undefined) sp.set("limit", String(params.limit));
+      if (params.offset !== undefined) sp.set("offset", String(params.offset));
+
+      const qs = sp.toString();
+      return request<AudioLibraryListOut>(
+        `/api/audio-library/assets${qs ? `?${qs}` : ""}`,
+        { cache: "no-store" }
+      );
+    },
+
+    async getAsset(assetId: string): Promise<AudioLibraryAssetOut> {
+      return request<AudioLibraryAssetOut>(
+        `/api/audio-library/assets/${encodeURIComponent(assetId.trim())}`,
+        { cache: "no-store" }
+      );
+    },
+
+    async getPreviewBlob(assetId: string, signal?: AbortSignal): Promise<Blob> {
+      const cleanId = assetId.trim();
+      const token = getToken();
+      const headers = new Headers();
+      if (token) {
+        headers.set("Authorization", `Bearer ${token}`);
+      }
+
+      const response = await fetch(
+        `/api/audio-library/assets/${encodeURIComponent(cleanId)}/preview`,
+        {
+          method: "GET",
+          headers,
+          signal,
+        }
+      );
+
+      if (response.status === 401) {
+        removeToken();
+        if (typeof window !== "undefined") {
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+          window.location.href = "/login";
+        }
+        throw new ApiError(401, "Session expired. Please log in again.", "Unauthorized");
+      }
+
+      if (!response.ok) {
+        let msg = `Failed to load audio preview for '${cleanId}' (${response.status})`;
+        try {
+          const err = await response.json();
+          if (err.detail) msg = err.detail;
+        } catch {
+          // ignore non-json
+        }
+        throw new ApiError(response.status, msg, msg);
+      }
+
+      return response.blob();
     },
   },
 };

@@ -2,11 +2,14 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {
+  AudioIntention,
   ImageItem,
+  JobOut,
   RenderData,
   StepOut,
   StepStatus,
   StoryboardScene,
+  VideoBibleOutput,
   VoiceoverItem,
 } from "@/lib/types";
 import { ScriptOutputView } from "./ScriptOutputView";
@@ -17,10 +20,11 @@ import { ImagesOutputView } from "./ImagesOutputView";
 import { VoiceoverOutputView } from "./VoiceoverOutputView";
 import { RenderOutputView } from "./RenderOutputView";
 import { SubtitlesOutputView } from "./SubtitlesOutputView";
+import { AudioRegenerationControls } from "./AudioRegenerationControls";
 import { CollapsibleJson } from "./CollapsibleJson";
 import { RerunModal } from "./RerunModal";
 import { StepHistoryModal } from "./StepHistoryModal";
-import { evaluateRenderStaleness } from "@/lib/storyboard";
+import { evaluateRenderStaleness, parseAndValidateStoryboard } from "@/lib/storyboard";
 import { imageInvalidationRegistry } from "@/lib/visual-style-ui";
 
 interface StepDetailPanelProps {
@@ -31,6 +35,8 @@ interface StepDetailPanelProps {
   onApprove?: (stepName: string, autoAdvance?: boolean) => Promise<void>;
   onUpdateContent?: (stepName: string, output: Record<string, unknown>, summary?: string) => Promise<void>;
   onRollback?: (stepName: string, version: number) => Promise<void>;
+  onTriggerStandardRender?: () => Promise<void>;
+  jobs?: JobOut[];
   videoId: string;
   topic?: string;
   visualStyleSnapshot?: Record<string, unknown> | null;
@@ -64,6 +70,8 @@ export function StepDetailPanel({
   onApprove,
   onUpdateContent,
   onRollback,
+  onTriggerStandardRender,
+  jobs = [],
   videoId,
   topic,
   visualStyleSnapshot,
@@ -164,9 +172,35 @@ export function StepDetailPanel({
   const storyboardStep = allSteps.find((s) => s.name.toLowerCase() === "storyboard");
   const rawStoryboardOutput = storyboardStep?.output as Record<string, unknown> | undefined;
   const rawStoryboardData = (rawStoryboardOutput?.storyboard || rawStoryboardOutput) as Record<string, unknown> | undefined;
+  const rawStoryboardMeta = rawStoryboardOutput?.meta as Record<string, unknown> | undefined;
+  const isStoryboardAudioDirectionStale = Boolean(rawStoryboardMeta?.audio_direction_stale);
+  const pendingAudioPlanRegen =
+    isStoryboard && isRunning
+      ? (rawStoryboardOutput?._pending_audio_plan_regeneration as
+          | { prompt?: string | null }
+          | undefined)
+      : undefined;
+  const isPendingAudioPlanRegen = Boolean(pendingAudioPlanRegen);
+  const isAudioPlanOnlyRun = Boolean(
+    isStoryboard && !isRunning && rawStoryboardMeta?.audio_plan_only === true
+  );
+  const storyboardValidated = storyboardStep?.output
+    ? parseAndValidateStoryboard(storyboardStep.output)
+    : null;
+  const isStoryboardInvalid = Boolean(storyboardValidated && !storyboardValidated.isValid);
   const storyboardScenes = Array.isArray(rawStoryboardData?.scenes)
     ? (rawStoryboardData?.scenes as StoryboardScene[])
     : undefined;
+
+  const scriptStep = allSteps.find((s) => s.name.toLowerCase() === "script");
+  const rawScriptOutput = scriptStep?.output as Record<string, unknown> | undefined;
+  const rawScriptData = (rawScriptOutput?.script || rawScriptOutput) as Record<string, unknown> | undefined;
+  const scriptNarration =
+    typeof rawScriptData?.narration === "string" ? rawScriptData.narration : "";
+
+  const latestStepJob = jobs.find(
+    (j) => j.step_name?.toLowerCase() === step.name.toLowerCase()
+  );
 
   // Extract images step output if available to enrich storyboard beat thumbnails
   const rawImagesOutput = imagesStep?.output as Record<string, unknown> | undefined;
@@ -204,6 +238,10 @@ export function StepDetailPanel({
 
   // Extract render output to enrich storyboard beats with telemetry
   const renderStep = allSteps.find((s) => s.name.toLowerCase() === "render");
+  const rawRenderOutput = renderStep?.output as Record<string, unknown> | undefined;
+  const isPendingAudioRemux = Boolean(
+    isRender && isRunning && rawRenderOutput?._pending_audio_regeneration
+  );
   const isRenderStale = evaluateRenderStaleness({
     renderStep,
     storyboardStep,
@@ -333,7 +371,18 @@ export function StepDetailPanel({
             <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
               <button
                 type="button"
-                disabled={approving || isAnyRunning}
+                disabled={
+                  approving ||
+                  isAnyRunning ||
+                  (isStoryboard && (isStoryboardInvalid || isStoryboardAudioDirectionStale))
+                }
+                title={
+                  isStoryboard && isStoryboardAudioDirectionStale
+                    ? "Cannot approve storyboard while audio_direction_stale is active."
+                    : isStoryboard && isStoryboardInvalid
+                    ? "Cannot approve storyboard while validation errors remain."
+                    : undefined
+                }
                 onClick={async () => {
                   setApproving(true);
                   try {
@@ -342,13 +391,24 @@ export function StepDetailPanel({
                     setApproving(false);
                   }
                 }}
-                className="px-3 py-1.5 rounded-lg bg-white border border-purple-300 hover:bg-purple-100 text-purple-800 font-semibold text-xs transition cursor-pointer disabled:opacity-50"
+                className="px-3 py-1.5 rounded-lg bg-white border border-purple-300 hover:bg-purple-100 text-purple-800 font-semibold text-xs transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Approve Step
               </button>
               <button
                 type="button"
-                disabled={approving || isAnyRunning}
+                disabled={
+                  approving ||
+                  isAnyRunning ||
+                  (isStoryboard && (isStoryboardInvalid || isStoryboardAudioDirectionStale))
+                }
+                title={
+                  isStoryboard && isStoryboardAudioDirectionStale
+                    ? "Cannot approve storyboard while audio_direction_stale is active."
+                    : isStoryboard && isStoryboardInvalid
+                    ? "Cannot approve storyboard while validation errors remain."
+                    : undefined
+                }
                 onClick={async () => {
                   setApproving(true);
                   try {
@@ -357,7 +417,7 @@ export function StepDetailPanel({
                     setApproving(false);
                   }
                 }}
-                className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs transition cursor-pointer shadow-xs disabled:opacity-50"
+                className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs transition cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {approving ? "Approving..." : "Approve & Next →"}
               </button>
@@ -374,6 +434,54 @@ export function StepDetailPanel({
                 This step has been running for {formatElapsed(elapsedSeconds)}. The server may have restarted.
               </p>
             </div>
+          </div>
+        )}
+
+        {/* Persisted Active Audio Job Banners (Survive Page Refresh) */}
+        {isPendingAudioPlanRegen && (
+          <div
+            className="rounded-xl bg-blue-50 border border-blue-300 p-4 text-xs text-blue-950 flex items-start gap-3"
+            data-testid="step-pending-audio-plan-regen-banner"
+          >
+            <span className="h-2.5 w-2.5 mt-1 rounded-full bg-blue-600 animate-ping shrink-0" />
+            <div>
+              <p className="font-bold">AI Audio Plan Regeneration in Progress</p>
+              <p className="text-blue-900 mt-0.5 leading-relaxed">
+                Re-authoring storyboard audio intentions and resolving eligible local library assets.
+                Scenes, visual beats, generated images, and voiceover are preserved.
+                {pendingAudioPlanRegen?.prompt
+                  ? ` Guidance: "${pendingAudioPlanRegen.prompt}"`
+                  : ""}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {isPendingAudioRemux && (
+          <div
+            className="rounded-xl bg-indigo-50 border border-indigo-300 p-4 text-xs text-indigo-950 flex items-start gap-3"
+            data-testid="step-pending-audio-remux-banner"
+          >
+            <span className="h-2.5 w-2.5 mt-1 rounded-full bg-indigo-600 animate-ping shrink-0" />
+            <div>
+              <p className="font-bold">Audio-Only Lossless Remux in Progress</p>
+              <p className="text-indigo-900 mt-0.5 leading-relaxed">
+                Re-mixing soundtrack and losslessly remuxing video streams without re-rendering visuals.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {isAudioPlanOnlyRun && !isStale && !isFailed && (
+          <div
+            className="rounded-xl bg-violet-50 border border-violet-200 p-3 text-xs text-violet-900"
+            data-testid="audio-plan-only-completed-banner"
+          >
+            <strong>AI Audio Plan Updated:</strong> The latest Storyboard run refreshed only audio
+            intentions and asset resolution while keeping scenes, visuals, images, and voiceover intact.
+            {isAwaitingApproval
+              ? " Review and approve Storyboard when ready to proceed to Render."
+              : " Run or remix Render next to hear this updated plan in the final video."}
           </div>
         )}
 
@@ -406,25 +514,62 @@ export function StepDetailPanel({
           </div>
         )}
 
+        {/* Latest Cancelled / Superseded / Failed Job Notice */}
+        {!isRunning &&
+          latestStepJob &&
+          (latestStepJob.status === "cancelled" || latestStepJob.status === "failed") &&
+          !isFailed && (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 flex items-center justify-between gap-2">
+              <span>
+                Latest background job (<span className="font-mono">{latestStepJob.step_name}</span>) ended with status{" "}
+                <strong className="uppercase">{latestStepJob.status}</strong>
+                {latestStepJob.error ? `: ${latestStepJob.error}` : " (superseded or cancelled)."}
+              </span>
+            </div>
+          )}
+
         {/* Stale Step Display */}
         {isStale && (
           <div className="space-y-4">
             <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-900 flex items-start gap-3">
               <span className="text-lg">⏳</span>
               <div>
-                <p className="font-bold text-amber-950">Step Outdated</p>
+                <p className="font-bold text-amber-950">
+                  {isStoryboard && isStoryboardAudioDirectionStale
+                    ? "Storyboard Audio Direction Stale (audio_direction_stale)"
+                    : "Step Outdated"}
+                </p>
                 <p className="mt-0.5 text-amber-900">
-                  Outdated because an earlier step changed. It will regenerate on the next run.
+                  {isStoryboard && isStoryboardAudioDirectionStale
+                    ? "Video Bible audio direction changed. Existing images and narration were preserved, while storyboard audio intentions, render, and subtitles require review or regeneration."
+                    : "Outdated because an earlier step changed. It will regenerate on the next run."}
                 </p>
               </div>
             </div>
+
+            {isRender && step.output && (
+              <AudioRegenerationControls
+                videoId={videoId}
+                steps={allSteps}
+                isAudioDirectionStale={isStoryboardAudioDirectionStale}
+                isStoryboardInvalid={isStoryboardInvalid}
+                onTriggerStandardRender={onTriggerStandardRender}
+                compact={true}
+              />
+            )}
 
             {step.output ? (
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold">
                   <span>⏳</span> Outdated, will be regenerated
                 </div>
-                <div className="opacity-50 pointer-events-none filter grayscale-30">
+                <div
+                  className={
+                    isStoryboard && isStoryboardAudioDirectionStale
+                      ? ""
+                      : "opacity-50 pointer-events-none filter grayscale-30"
+                  }
+                >
                   {isCreativeDirection ? (
                     <CreativeDirectionOutputView
                       output={step.output}
@@ -442,6 +587,7 @@ export function StepDetailPanel({
                       isMock={isMock}
                       isStale={true}
                       visualStyleSnapshot={visualStyleSnapshot}
+                      isStoryboardAudioDirectionStale={isStoryboardAudioDirectionStale}
                     />
                   ) : isStoryboard ? (
                     <StoryboardOutputView
@@ -449,11 +595,14 @@ export function StepDetailPanel({
                       isMock={isMock}
                       isStale={true}
                       videoId={videoId}
+                      scriptNarration={scriptNarration}
+                      steps={allSteps}
                       imageItems={imageItems}
                       isImagesStale={imagesStep?.status === "stale"}
                       voiceoverItems={voiceoverItems}
                       renderData={renderData}
                       isRenderStale={isRenderStale}
+                      onRequestStoryboardRerun={() => setIsRerunOpen(true)}
                     />
                   ) : isImages ? (
                     <ImagesOutputView
@@ -542,6 +691,20 @@ export function StepDetailPanel({
                 isMock={isMock}
                 isStale={false}
                 visualStyleSnapshot={visualStyleSnapshot}
+                isSaving={isUpdating}
+                isStoryboardAudioDirectionStale={isStoryboardAudioDirectionStale}
+                onSaveAudioDirection={async (updatedVideoBible: VideoBibleOutput) => {
+                  setIsUpdating(true);
+                  try {
+                    await onUpdateContent?.(
+                      step.name,
+                      { video_bible: updatedVideoBible as unknown as Record<string, unknown> },
+                      "Inline Video Bible audio direction update"
+                    );
+                  } finally {
+                    setIsUpdating(false);
+                  }
+                }}
               />
             ) : isStoryboard ? (
               <StoryboardOutputView
@@ -550,11 +713,15 @@ export function StepDetailPanel({
                 isStale={false}
                 isSaving={isUpdating}
                 videoId={videoId}
+                scriptNarration={scriptNarration}
+                steps={allSteps}
                 imageItems={imageItems}
                 isImagesStale={imagesStep?.status === "stale"}
                 voiceoverItems={voiceoverItems}
                 renderData={renderData}
                 isRenderStale={isRenderStale}
+                onRequestStoryboardRerun={() => setIsRerunOpen(true)}
+                onTriggerStandardRender={onTriggerStandardRender}
                 onSave={async (updatedScenes) => {
                   setIsUpdating(true);
                   try {
@@ -562,6 +729,23 @@ export function StepDetailPanel({
                       step.name,
                       { storyboard: { scenes: updatedScenes } },
                       "Inline storyboard scenes revision"
+                    );
+                  } finally {
+                    setIsUpdating(false);
+                  }
+                }}
+                onSaveAudioIntentions={async (updatedIntentions: AudioIntention[]) => {
+                  setIsUpdating(true);
+                  try {
+                    await onUpdateContent?.(
+                      step.name,
+                      {
+                        storyboard: {
+                          scenes: storyboardScenes ?? [],
+                          audio_intentions: updatedIntentions,
+                        },
+                      },
+                      "Inline audio intentions revision"
                     );
                   } finally {
                     setIsUpdating(false);
@@ -597,8 +781,13 @@ export function StepDetailPanel({
                 isStale={isRenderStale}
                 isRunning={isRunning}
                 stepStatus={step.status}
+                renderStep={step}
                 storyboardScenes={storyboardScenes}
                 voiceoverItems={voiceoverItems}
+                allSteps={allSteps}
+                isAudioDirectionStale={isStoryboardAudioDirectionStale}
+                isStoryboardInvalid={isStoryboardInvalid}
+                onTriggerStandardRender={onTriggerStandardRender}
               />
             ) : isSubtitles ? (
               <SubtitlesOutputView

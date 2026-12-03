@@ -267,17 +267,25 @@ export function SubtitlesOutputView({
     (isMock ? "estimated" : undefined);
   const alignmentHash = meta?.alignment_hash ?? subtitles.alignment_hash ?? null;
   const isReused = Boolean(meta?.reused);
+  const isAudioRemuxed = Boolean(meta?.audio_remuxed);
 
   return (
     <div className="space-y-6">
-      {/* Stale Warning Banner */}
-      {isStale && (
-        <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-900 flex items-start gap-3">
+      {/* Stale / Captioned Reuse Unavailable Warning Banner */}
+      {(isStale || !isCaptionedBurned) && (
+        <div
+          className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-900 flex items-start gap-3"
+          data-testid="subtitles-stale-banner"
+        >
           <span className="text-lg">⏳</span>
           <div>
-            <p className="font-bold text-amber-950">Subtitles Output Outdated</p>
+            <p className="font-bold text-amber-950">
+              {!isCaptionedBurned && !isStale
+                ? "Captioned Video Outdated (Not Burned)"
+                : "Subtitles Output Outdated"}
+            </p>
             <p className="mt-0.5 text-amber-900">
-              An earlier step was modified. Subtitle timestamps will be regenerated when you advance the pipeline.
+              An earlier step or soundtrack changed, and the burned-in captioned video could not be reused or is outdated. Run the Subtitles step to generate a fresh captioned MP4.
             </p>
           </div>
         </div>
@@ -313,6 +321,14 @@ export function SubtitlesOutputView({
               {isReused && (
                 <span className="inline-flex items-center px-2 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
                   Cached
+                </span>
+              )}
+              {isAudioRemuxed && (
+                <span
+                  className="inline-flex items-center px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200"
+                  data-testid="subtitles-audio-remuxed-badge"
+                >
+                  🔊 Audio Remuxed
                 </span>
               )}
               <span

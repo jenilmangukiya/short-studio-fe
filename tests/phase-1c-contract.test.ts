@@ -452,13 +452,6 @@ test("Phase 1C — StoryboardBeat matches canonical backend contract", () => {
     },
     character_state: null,
     environment_state_override: "ash twilight with red glow",
-    foley_cues: [
-      {
-        foley_id: "foley_distant_rumble",
-        offset_seconds: 0.2,
-        relative_volume: 0.8,
-      },
-    ],
     final_prompt: "Stylized 2D narrative art. Massive smoking caldera with towering ash plume.",
   };
 
@@ -470,5 +463,5 @@ test("Phase 1C — StoryboardBeat matches canonical backend contract", () => {
   assert.equal(beat.transition_from_previous, "establishing");
   assert.equal(beat.motion?.movement, "pull_out");
   assert.equal(beat.motion?.intensity, "moderate");
-  assert.equal(beat.foley_cues?.[0].foley_id, "foley_distant_rumble");
+  assert.equal("foley_cues" in beat, false);
 });

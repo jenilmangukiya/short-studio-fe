@@ -65,6 +65,21 @@ export type VideoCreate = Omit<components["schemas"]["VideoCreate"], "visual_sty
   target_duration?: number | null;
 };
 
+export interface JobOut {
+  id: string;
+  video_id: string;
+  step_name: string;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled" | string;
+  run_all: boolean;
+  attempts: number;
+  max_attempts: number;
+  scheduled_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  worker_id: string | null;
+  error: string | null;
+}
+
 export type StepOut = components["schemas"]["StepOut"] & {
   revisions_count?: number;
 };
@@ -159,6 +174,10 @@ export interface SubtitleMeta {
   words_count?: number;
   duration_seconds?: number;
   captioned_burned?: boolean;
+  audio_remuxed?: boolean;
+  audio_plan_identity_hash?: string | null;
+  visual_style_id?: string | null;
+  visual_style_snapshot_hash?: string | null;
   latency_seconds?: number;
   mock?: boolean;
   [key: string]: unknown;
@@ -440,7 +459,6 @@ export interface VisualBeat {
   character_state?: Record<string, unknown> | null;
   environment_state_override?: string | null;
   continuity_intent?: string;
-  foley_cues?: unknown[];
   [key: string]: unknown;
 }
 
@@ -489,6 +507,8 @@ export interface StoryboardData {
   subject_anchor?: string;
   environment_anchor?: string;
   total_visual_beats?: number;
+  audio_intentions?: AudioIntention[];
+  resolved_audio_plan?: ResolvedAudioPlan | null;
   [key: string]: unknown;
 }
 
@@ -497,6 +517,24 @@ export interface StoryboardData {
  */
 export interface ValidatedStoryboardData extends StoryboardData {
   scenes: ValidatedStoryboardScene[];
+}
+
+export interface PendingAudioPlanRegeneration {
+  mode: "ai_audio_plan" | string;
+  prompt?: string | null;
+  force_refresh?: boolean;
+  change_summary?: string | null;
+  expected_audio_direction_hash?: string;
+  expected_storyboard_visual_context_hash?: string;
+  previous_status?: string;
+  previous_audio_direction_stale?: boolean;
+  requested_at?: string;
+}
+
+export interface AudioPlanRegenerateRequest {
+  prompt?: string | null;
+  force_refresh?: boolean;
+  change_summary?: string | null;
 }
 
 export interface StoryboardMeta {
@@ -511,12 +549,29 @@ export interface StoryboardMeta {
   latency_seconds?: number;
   attempts?: number;
   revision?: boolean | null;
+  audio_direction_stale?: boolean;
+  audio_plan_only?: boolean;
+  audio_direction_hash?: string;
+  storyboard_visual_context_hash?: string;
+  audio_plan_identity_hash?: string;
+  audio_plan_prompt_version?: string;
+  audio_plan_provider?: string;
+  audio_plan_model?: string;
+  audio_plan_input_tokens?: number;
+  audio_plan_output_tokens?: number;
+  audio_plan_reasoning_tokens?: number | null;
+  audio_plan_latency_seconds?: number;
+  audio_plan_attempts?: number;
+  audio_plan_force_refresh?: boolean;
+  audio_plan_change_summary?: string | null;
+  [key: string]: unknown;
 }
 
 export interface StoryboardStepOutput {
   storyboard?: StoryboardData;
   warnings?: string[];
   meta?: StoryboardMeta;
+  _pending_audio_plan_regeneration?: PendingAudioPlanRegeneration | null;
   [key: string]: unknown;
 }
 
@@ -683,11 +738,16 @@ export interface RenderData {
   scenes_rendered?: number;
   beats_rendered?: number;
   render_mode?: "visual_beats" | "beat" | "scene" | string;
+  render_execution_mode?: "full_render" | "audio_only_remux" | string;
+  remux_fallback_reason?: string | null;
   beat_fallback_reasons?: Record<number | string, string>;
   timing_source?: "aligned" | "estimated" | string;
   alignment_hash?: string | null;
-  audio_source?: string;
+  audio_source?: "mixed_soundtrack" | "continuous" | string;
   audio_file?: string | null;
+  audio_mix?: AudioMixTelemetry | null;
+  audio_remux?: AudioRemuxTelemetry | null;
+  visual_provenance?: VisualProvenance | null;
   animations?: RenderAnimationItem[];
   [key: string]: unknown;
 }
@@ -756,13 +816,24 @@ export interface RenderMeta {
   scenes_count?: number;
   visual_style_id?: string;
   visual_style_snapshot_hash?: string;
+  audio_plan_identity_hash?: string | null;
+  execution_id?: string | null;
   motion_scale?: number;
   beats_rendered?: number;
   render_mode?: string;
+  render_execution_mode?: "full_render" | "audio_only_remux" | string;
+  remux_fallback_reason?: string | null;
   resolution?: string;
   fps?: number;
   latency_seconds?: number;
   file_size_bytes?: number;
+  audio_source?: "mixed_soundtrack" | "continuous" | string;
+  audio_file?: string | null;
+  timing_source?: string;
+  alignment_hash?: string | null;
+  alignment_reused?: boolean;
+  audio_mix?: AudioMixTelemetry | null;
+  audio_remux?: AudioRemuxTelemetry | null;
   [key: string]: unknown;
 }
 
@@ -772,6 +843,7 @@ export interface RenderStepOutput {
   duration_seconds?: number;
   meta?: RenderMeta;
   warnings?: string[];
+  _pending_audio_regeneration?: PendingAudioRegeneration | null;
   [key: string]: unknown;
 }
 
@@ -982,19 +1054,479 @@ export interface CinematographyProfile {
   caption_safe_zone: string;
 }
 
-export interface FoleySound {
-  id: string;
-  cue_name: string;
-  asset_file: string;
+// ============================================================================
+// Canonical Audio Direction, Intentions, Resolution, Mixing & Remux (Phase 3C-3E)
+// ============================================================================
+
+export type AudioAssetType = "music" | "ambience" | "sfx";
+export type AudioBus = "narration" | "music" | "ambience" | "sfx";
+export type AudioEnergy = "low" | "medium" | "high";
+export type AudioProminence = "background" | "subtle" | "moderate" | "featured";
+
+export type TimingAnchorKind =
+  | "entire_video"
+  | "narrative_section"
+  | "scene_start"
+  | "scene_duration"
+  | "beat_start"
+  | "beat_duration"
+  | "narration_phrase";
+
+export type PlaybackBehavior =
+  | "one_shot"
+  | "partial_excerpt"
+  | "continuous"
+  | "loop_or_extend"
+  | "repeated_events"
+  | "silence";
+
+export type DurationMode = "natural" | "match_anchor" | "bounded_seconds";
+
+export type ResolutionStatus =
+  | "resolved"
+  | "unresolved_no_match"
+  | "unresolved_context_incompatible"
+  | "unresolved_no_verified_region"
+  | "unresolved_asset_unavailable"
+  | "omitted_silence";
+
+export type LoopStrategy = "none" | "crossfade_loop" | "shorter_playback";
+export type SourceRegionKind = "full_asset" | "verified_region" | "continuous_excerpt";
+export type RegionVerificationStatus = "verified" | "technical_candidate" | "unverified";
+
+export interface MusicCueDirection {
+  section: string;
+  description: string;
+  moods: string[];
+  energy: AudioEnergy;
+  musical_characteristics: string[];
+  prominence: AudioProminence;
+  allow_creative_substitution: boolean;
 }
 
 export interface AudioDirection {
   voice_identifier: string;
   default_speech_speed: number;
-  ambient_bed_track?: string | null;
-  music_bed_track?: string | null;
-  music_duck_db?: number;
-  foley_palette?: FoleySound[];
+  use_background_music: boolean;
+  music_cues: MusicCueDirection[];
+  ambience_approach: string;
+  sound_design_preferences: string;
+  context_constraints: string[];
+}
+
+export interface AudioTimingAnchor {
+  kind: TimingAnchorKind;
+  scene_index?: number | null;
+  end_scene_index?: number | null;
+  beat_id?: string | null;
+  narration_phrase?: string | null;
+  phrase_occurrence?: number;
+  offset_seconds?: number;
+}
+
+export interface AudioPlaybackIntent {
+  behavior: PlaybackBehavior;
+  duration_mode: DurationMode;
+  target_duration_seconds?: number | null;
+  preserve_transient_decay: boolean;
+  allow_looping: boolean;
+  repeat_count?: number | null;
+  repeat_motivation?: string | null;
+  repeat_anchors?: AudioTimingAnchor[];
+  fade_in_seconds?: number | null;
+  fade_out_seconds?: number | null;
+  crossfade_seconds?: number | null;
+}
+
+export interface AudioIntention {
+  intention_id: string;
+  asset_type: AudioAssetType;
+  description: string;
+  identity_tags: string[];
+  moods: string[];
+  environments: string[];
+  events: string[];
+  energy?: AudioEnergy | null;
+  narrative_purpose: string;
+  anchor: AudioTimingAnchor;
+  playback: AudioPlaybackIntent;
+  prominence: AudioProminence;
+  allow_creative_substitution: boolean;
+  context_constraints: string[];
+}
+
+export interface SourceRegionSelection {
+  start_sec: number;
+  end_sec: number;
+  region_kind: SourceRegionKind;
+  verification_status: RegionVerificationStatus;
+  notes?: string | null;
+}
+
+export interface ResolvedPlaybackPlan {
+  behavior: PlaybackBehavior;
+  duration_mode: DurationMode;
+  source_region?: SourceRegionSelection | null;
+  intended_duration_seconds?: number | null;
+  loop_strategy: LoopStrategy;
+  loop_verified: boolean;
+  preserve_transient_decay: boolean;
+  repeat_count?: number | null;
+  repeat_anchors?: AudioTimingAnchor[];
+  fade_in_seconds: number;
+  fade_out_seconds: number;
+  crossfade_seconds?: number | null;
+  prominence: AudioProminence;
+}
+
+export interface ResolvedAssetSummary {
+  id: string;
+  name: string;
+  description: string;
+  asset_type: AudioAssetType;
+  duration_seconds: number;
+  license_id: string;
+  source_provider: string;
+  creator?: string | null;
+  commercial_use_allowed: boolean;
+  attribution_required: boolean;
+  attribution_text?: string | null;
+  eligible_for_production: boolean;
+  preview_url: string;
+}
+
+export interface AudioLibraryRegionOut {
+  start_sec: number;
+  end_sec: number;
+  description?: string | null;
+  event_identity?: string | null;
+  quality_limitations: string[];
+  verification_status: RegionVerificationStatus | string;
+}
+
+export interface AudioLibraryLoopPointsOut {
+  start_sec: number;
+  end_sec: number;
+}
+
+export interface AudioLibraryLoudnessOut {
+  integrated_lufs?: number | null;
+  true_peak_dbtp?: number | null;
+  sample_peak_dbfs?: number | null;
+  rms_dbfs?: number | null;
+}
+
+export interface AudioLibraryLicenseOut {
+  source_provider: string;
+  original_asset_id?: string | null;
+  source_url?: string | null;
+  creator?: string | null;
+  license_id: string;
+  license_url?: string | null;
+  commercial_use_allowed: boolean;
+  attribution_required: boolean;
+  attribution_text?: string | null;
+  verification_status: string;
+  verification_date?: string | null;
+  license_evidence?: string | null;
+}
+
+export interface AudioLibraryAssetOut {
+  id: string;
+  name: string;
+  description: string;
+  asset_type: AudioAssetType;
+  tags: string[];
+  moods: string[];
+  environments: string[];
+  events: string[];
+  energy?: string | null;
+  creative_uses: string[];
+  duration_seconds: number;
+  format: string;
+  sample_rate: number;
+  channels: number;
+  file_size_bytes: number;
+  checksum: string;
+  loudness?: AudioLibraryLoudnessOut | null;
+  loop_suitable: boolean;
+  loop_verified: boolean;
+  loop_points?: AudioLibraryLoopPointsOut | null;
+  usable_regions: AudioLibraryRegionOut[];
+  quality_notes: string[];
+  license: AudioLibraryLicenseOut;
+  eligible_for_production: boolean;
+  exclusion_reason?: string | null;
+  available_on_disk: boolean;
+  preview_url: string;
+}
+
+export interface AudioLibraryListOut {
+  total: number;
+  eligible_count: number;
+  excluded_count: number;
+  auto_discovery_enabled: boolean;
+  items: AudioLibraryAssetOut[];
+}
+
+export interface AudioLibraryListParams {
+  q?: string;
+  asset_type?: AudioAssetType;
+  eligible_only?: boolean;
+  mood?: string;
+  environment?: string;
+  tag?: string;
+  loop_suitable?: boolean;
+  ids?: string[];
+  limit?: number;
+  offset?: number;
+}
+
+export interface ResolvedAudioItem {
+  intention: AudioIntention;
+  status: ResolutionStatus;
+  selected_asset_id?: string | null;
+  selected_asset_path?: string | null;
+  selected_asset_checksum?: string | null;
+  selected_asset_duration_seconds?: number | null;
+  selected_asset_summary?: ResolvedAssetSummary | null;
+  selection_rationale: string;
+  match_score?: number | null;
+  used_creative_substitution: boolean;
+  playback_plan?: ResolvedPlaybackPlan | null;
+  quality_warnings: string[];
+  unresolved_reason?: string | null;
+  discovery_attempted: boolean;
+  discovery_note?: string | null;
+  reused_previous_selection: boolean;
+}
+
+export interface ResolvedAudioPlan {
+  schema_version: number;
+  resolution_mode: "local_only" | "local_first_no_provider" | string;
+  auto_discovery_enabled: boolean;
+  resolved_at: string;
+  context_constraints: string[];
+  items: ResolvedAudioItem[];
+  warnings: string[];
+}
+
+export type AudioMixStatus =
+  | "mixed"
+  | "narration_only"
+  | "intentionally_silent"
+  | "fallback_narration_only";
+
+export type AudioLevelMetricKind =
+  | "processed_lufs"
+  | "processed_rms"
+  | "processed_peak_est";
+
+export type ProcessingOmissionReason =
+  | "intentionally_silent"
+  | "unresolved_in_plan"
+  | "asset_integrity_failed"
+  | "asset_ineligible"
+  | "missing_alignment"
+  | "anchor_not_found"
+  | "phrase_occurrence_not_found"
+  | "ambiguous_repeat_anchors"
+  | "out_of_timeline_bounds"
+  | "transient_clipped_by_end_boundary"
+  | "invalid_source_region"
+  | "zero_length_interval"
+  | "asset_not_found"
+  | "unsafe_path"
+  | "invalid_timeline_parameters"
+  | "invalid_loop_plan"
+  | "corrupted_or_unsupported_audio"
+  | "ffmpeg_processing_failed"
+  | "ffmpeg_timeout"
+  | "transient_unsafe_end_truncation"
+  | "unexpected_truncation_or_silence";
+
+export interface AudioStreamMeasurements {
+  duration_seconds: number;
+  sample_count: number;
+  sample_rate: number;
+  channels: number;
+  integrated_lufs?: number | null;
+  loudness_range_lu?: number | null;
+  rms_dbfs?: number | null;
+  sample_peak_dbfs?: number | null;
+  sample_peak_per_channel_dbfs?: (number | null)[];
+  true_peak_dbtp?: number | null;
+  true_peak_per_channel_dbtp?: (number | null)[];
+  is_effectively_silent?: boolean;
+}
+
+export interface ClipGainDecision {
+  placement_id: string;
+  bus: AudioAssetType;
+  asset_id: string;
+  asset_checksum: string;
+  prominence: AudioProminence;
+  level_metric: AudioLevelMetricKind;
+  measured_level_db: number;
+  target_level_db: number;
+  max_concurrent_on_bus: number;
+  overlap_attenuation_db: number;
+  applied_gain_db: number;
+  headroom_clamped: boolean;
+  boost_clamped: boolean;
+}
+
+export interface DuckingParameters {
+  enabled: boolean;
+  threshold_linear: number;
+  music_ratio: number;
+  music_attack_ms: number;
+  music_release_ms: number;
+  ambience_ratio: number;
+  ambience_attack_ms: number;
+  ambience_release_ms: number;
+  sfx_strategy: string;
+}
+
+export interface BusTelemetry {
+  bus: AudioBus;
+  contribution_count: number;
+  max_concurrent_layers: number;
+  pre_duck_measurements?: AudioStreamMeasurements | null;
+  post_duck_measurements?: AudioStreamMeasurements | null;
+}
+
+export interface ProcessingOmission {
+  placement_id: string;
+  intention_id: string;
+  occurrence_id?: string | null;
+  reason_code: ProcessingOmissionReason | string;
+  reason: string;
+}
+
+export interface ExecutedAudioPlacement {
+  placement_id: string;
+  intention_id: string;
+  occurrence_id?: string | null;
+  occurrence_index?: number | null;
+  asset_id?: string | null;
+  category?: AudioBus | null;
+  status: "mixed" | "omitted";
+  omission_reason_code?: string | null;
+  omission_reason?: string | null;
+  timeline_start_seconds?: number | null;
+  timeline_end_seconds?: number | null;
+  source_start_seconds?: number | null;
+  source_end_seconds?: number | null;
+  playback_behavior?: PlaybackBehavior | null;
+  loop_applied: boolean;
+  loop_cycles: number;
+  loop_verified: boolean;
+  applied_gain_db?: number | null;
+  prominence?: AudioProminence | null;
+}
+
+export interface ExecutedAudioTimeline {
+  schema_version: number;
+  status: AudioMixStatus;
+  narration_duration_seconds: number;
+  output_video_duration_seconds: number;
+  planned_count: number;
+  resolved_count: number;
+  processed_count: number;
+  mixed_count: number;
+  omitted_count: number;
+  fallback_used: boolean;
+  fallback_reason?: string | null;
+  placements: ExecutedAudioPlacement[];
+}
+
+export interface AudioMixTelemetry {
+  schema_version?: number;
+  status: AudioMixStatus;
+  narration_duration_seconds?: number;
+  output_video_duration_seconds?: number;
+  output_total_samples?: number;
+  sample_rate?: number;
+  channels?: number;
+  planned_count: number;
+  resolved_count?: number;
+  processed_count: number;
+  mixed_count: number;
+  omitted_count: number;
+  mixed_asset_ids?: string[];
+  mixed_asset_checksums?: Record<string, string>;
+  narration_gain_db?: number;
+  master_trim_db?: number;
+  ducking?: DuckingParameters;
+  clip_gains?: ClipGainDecision[];
+  omissions?: ProcessingOmission[];
+  executed_timeline?: ExecutedAudioTimeline | null;
+  narration_measurements?: AudioStreamMeasurements;
+  bus_measurements?: Record<string, BusTelemetry>;
+  pre_master_measurements?: AudioStreamMeasurements | null;
+  final_pcm_measurements?: AudioStreamMeasurements;
+  final_encoded_measurements?: AudioStreamMeasurements | null;
+  sample_count_verified?: boolean;
+  duration_error_samples?: number;
+  fallback_used: boolean;
+  fallback_reason?: string | null;
+  mixing_elapsed_seconds?: number;
+  warnings?: string[];
+}
+
+export type AudioRegenerationMode = "remix" | "re_resolve" | "update_intentions";
+
+export interface AudioRegenerateRequest {
+  mode: AudioRegenerationMode;
+  audio_intentions?: AudioIntention[] | null;
+  force_refresh?: boolean;
+  change_summary?: string | null;
+}
+
+export interface PendingAudioRegeneration {
+  mode: AudioRegenerationMode;
+  strict_audio_only: boolean;
+  audio_plan_identity_hash?: string | null;
+  requested_at?: string;
+}
+
+export interface AudioRemuxTelemetry {
+  execution_mode: "audio_only_remux" | string;
+  regeneration_mode: AudioRegenerationMode;
+  audio_plan_identity_hash: string;
+  visual_render_identity_hash: string;
+  reused_uncaptioned_source_sha256: string;
+  video_stream_preserved: boolean;
+  reused_captioned: boolean;
+  reused_captioned_source_sha256?: string | null;
+  captioned_video_stream_preserved?: boolean | null;
+  captioned_audio_stream_identical?: boolean | null;
+  captioned_skip_reason?: string | null;
+  captioned_video_path?: string | null;
+  encoded_audio_stream_hash: string;
+  aac_correction_applied_db: number;
+  aac_encode_attempts: number;
+  aac_peak_within_ceiling?: boolean;
+  aac_remaining_overshoot_db?: number;
+  remux_elapsed_seconds: number;
+  warnings: string[];
+}
+
+export interface VisualProvenance {
+  visual_content_hash?: string;
+  narration_identity_hash?: string;
+  frame_allocation_hash?: string;
+  visual_render_identity_hash?: string;
+  uncaptioned_video_path?: string;
+  uncaptioned_file_sha256?: string;
+  uncaptioned_video_stream_hash?: string;
+  captioned_video_path?: string;
+  captioned_file_sha256?: string;
+  subtitle_visual_identity_hash?: string;
+  expected_video_duration_seconds?: number;
+  target_fps?: number;
+  [key: string]: unknown;
 }
 
 export interface SubtitleProfile {
@@ -1038,12 +1570,6 @@ export interface CharacterState {
   action_in_progress: string;
 }
 
-export interface FoleyCue {
-  foley_id: string;
-  offset_seconds?: number;
-  relative_volume?: number;
-}
-
 export interface StoryboardBeat {
   beat_id: string;
   scene_index: number;
@@ -1058,7 +1584,6 @@ export interface StoryboardBeat {
   motion?: BeatMotionPlan | null;
   character_state?: CharacterState | null;
   environment_state_override?: string | null;
-  foley_cues?: FoleyCue[];
   final_prompt?: string | null;
 }
 

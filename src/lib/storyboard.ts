@@ -1,4 +1,5 @@
 import type {
+  AudioIntention,
   BeatMotionPlan,
   BeatTelemetryInfo,
   BeatTransition,
@@ -7,6 +8,7 @@ import type {
   ImageStrategy,
   RenderAnimationItem,
   RenderData,
+  ResolvedAudioPlan,
   StepOut,
   StoryboardMeta,
   StoryboardScene,
@@ -17,6 +19,7 @@ import type {
   VisualTechnique,
   VoiceoverItem,
 } from "./types.ts";
+import { parseAndValidateStoryboardAudio } from "./audio.ts";
 import {
   CANONICAL_MOTION_INTENSITIES,
   CANONICAL_MOTION_MOVEMENTS,
@@ -41,6 +44,11 @@ export interface ValidatedStoryboard {
   subject_anchor?: string;
   environment_anchor?: string;
   total_visual_beats?: number;
+  audio_intentions?: AudioIntention[];
+  resolved_audio_plan?: ResolvedAudioPlan | null;
+  hasAudioIntentionsField?: boolean;
+  hasResolvedPlanField?: boolean;
+  audioValidationErrors?: string[];
   [key: string]: unknown;
 }
 
@@ -72,7 +80,6 @@ const KNOWN_BEAT_KEYS = new Set([
   "character_state",
   "environment_state_override",
   "continuity_intent",
-  "foley_cues",
 ]);
 
 /**
@@ -94,7 +101,7 @@ export function parseVisualBeat(
 
   const extraBeatFields: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(b)) {
-    if (!KNOWN_BEAT_KEYS.has(key) && key !== "camera") {
+    if (!KNOWN_BEAT_KEYS.has(key) && key !== "camera" && key !== "foley_cues") {
       extraBeatFields[key] = val;
     }
   }
@@ -234,7 +241,6 @@ export function parseVisualBeat(
     typeof b.environment_state_override === "string" ? b.environment_state_override : undefined;
   const continuity_intent =
     typeof b.continuity_intent === "string" ? b.continuity_intent : undefined;
-  const foley_cues = Array.isArray(b.foley_cues) ? b.foley_cues : undefined;
 
   return {
     ...extraBeatFields,
@@ -265,7 +271,6 @@ export function parseVisualBeat(
     ...(character_state !== undefined && { character_state }),
     ...(environment_state_override !== undefined && { environment_state_override }),
     ...(continuity_intent !== undefined && { continuity_intent }),
-    ...(foley_cues !== undefined && { foley_cues }),
   };
 }
 
@@ -527,7 +532,9 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
       key !== "total_seconds" &&
       key !== "subject_anchor" &&
       key !== "environment_anchor" &&
-      key !== "total_visual_beats"
+      key !== "total_visual_beats" &&
+      key !== "audio_intentions" &&
+      key !== "resolved_audio_plan"
     ) {
       extraSbFields[key] = val;
     }
@@ -540,6 +547,11 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
     typeof sb.total_visual_beats === "number" && Number.isFinite(sb.total_visual_beats)
       ? sb.total_visual_beats
       : undefined;
+
+  const audioState = parseAndValidateStoryboardAudio(sb, validScenes);
+  if (audioState.validationErrors.length > 0) {
+    validationErrors.push(...audioState.validationErrors);
+  }
 
   return {
     ...extraSbFields,
@@ -554,6 +566,17 @@ export function parseAndValidateStoryboard(output: unknown): ValidatedStoryboard
     ...(subject_anchor !== undefined && { subject_anchor }),
     ...(environment_anchor !== undefined && { environment_anchor }),
     ...(total_visual_beats !== undefined && { total_visual_beats }),
+    ...(audioState.hasAudioIntentionsField &&
+      audioState.validationErrors.length === 0 && {
+        audio_intentions: audioState.audioIntentions,
+      }),
+    ...(audioState.hasResolvedPlanField &&
+      audioState.resolvedAudioPlan !== null && {
+        resolved_audio_plan: audioState.resolvedAudioPlan,
+      }),
+    hasAudioIntentionsField: audioState.hasAudioIntentionsField,
+    hasResolvedPlanField: audioState.hasResolvedPlanField,
+    audioValidationErrors: audioState.validationErrors,
   };
 }
 

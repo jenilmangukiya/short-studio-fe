@@ -309,9 +309,83 @@ The video detail page header features a four-tier duration lifecycle indicator:
 
 ---
 
+## Phase 3F: Frontend Audio Management and Regeneration
+
+### 1. Canonical TypeScript Contracts & Validation (`src/lib/types.ts`, `src/lib/audio.ts`, `src/lib/storyboard.ts`)
+- **Canonical Audio Types (`src/lib/types.ts`)**:
+  - Added strongly typed contracts matching backend `app/audio/planning.py`, `app/audio/types.py`, `app/audio/mixer.py`, `app/audio/remux.py`, `app/audio/inspector.py`, and `app/schemas.py`:
+    - `AudioDirection` & `MusicCueDirection`
+    - `AudioIntention`, `AudioTimingAnchor`, `AudioPlaybackIntent` (`AudioAssetType`, `AudioEnergy`, `AudioProminence`, `TimingAnchorKind`, `PlaybackBehavior`, `DurationMode`)
+    - `ResolvedAudioPlan`, `ResolvedAudioItem`, `ResolvedPlaybackPlan`, `SourceRegionSelection` (`ResolutionStatus`, `LoopStrategy`, `SourceRegionKind`, `RegionVerificationStatus`)
+    - `AudioMixTelemetry`, `AudioStreamMeasurements`, `ClipGainDecision`, `DuckingParameters`, `BusTelemetry`, `ProcessingOmission`
+    - `AudioRemuxTelemetry`, `VisualProvenance`, `AudioRegenerationMode`, `AudioRegenerateRequest`, `PendingAudioRegeneration`, `JobOut`
+- **Strict Parsing & Validation (`src/lib/audio.ts`, `src/lib/storyboard.ts`)**:
+  - `parseAndValidateStoryboardAudio` validates `audio_intentions` and `resolved_audio_plan` fail-closed without silently converting malformed plans into valid-looking empty plans, while allowing intentionally empty `audio_intentions: []`.
+  - `countNarrationPhraseOccurrences` and `normalizeNarrationTextForAudio` match backend word-bounded normalized phrase matching for live `narration_phrase` anchor validation and occurrence disambiguation.
+- **Legacy Cleanup**:
+  - Removed obsolete `FoleySound`, `FoleyCue`, `foley_palette`, `music_bed_track`, `ambient_bed_track`, `music_duck_db`, and `foley_cues` from `src/lib/types.ts`, `src/lib/storyboard.ts`, and `tests/phase-1c-contract.test.ts`.
+
+### 2. Video Bible Audio Direction (`src/components/VideoBibleOutputView.tsx`)
+- Exposes canonical `audio_direction` (`use_background_music`, `music_cues`, `ambience_approach`, `sound_design_preferences`, `context_constraints`) with inline editing.
+- Keeps TTS voice fields (`voice_identifier`, `default_speech_speed`) read-only and preserved verbatim so creative edits trigger `audio_direction_only` invalidation on the backend (preserving images and narration).
+- Clearly explains that audio direction is creative guidance, not the final soundtrack, and surfaces `audio_direction_stale` notices without triggering silent storyboard regeneration.
+
+### 3. Storyboard Audio Management, Editing & Regeneration (`src/components/StoryboardAudioSection.tsx`, `src/components/AudioIntentionEditorModal.tsx`, `src/components/AudioRegenerationControls.tsx`)
+- Organizes intentions by **Music**, **Ambience**, and **Sound Effects** inside `StoryboardOutputView`, distinguishing:
+  1. Requested creative intention (`AudioIntention`)
+  2. Backend resolved asset (`ResolvedAudioItem`, status, rationale, substitution vs factual match, suitability/loop verification, unresolved reasons)
+  3. Executed render mix outcome (`AudioMixTelemetry.clip_gains` and `omissions`)
+- Supports adding, editing, and removing intentions via contextual Scene, Beat, and Narration Phrase selectors (with live occurrence validation and immutable `intention_id` preservation), without exposing narration editing, FFmpeg expressions, filesystem paths, or raw gain dB controls.
+- Prevents stale or invalid audio plans (`meta.audio_direction_stale`, malformed beats/intentions) from being approved or submitted for audio-only remixing/re-selection.
+- Integrates `POST /videos/{video_id}/audio/regenerate` via `api.videos.regenerateAudio` across all three canonical modes (`remix` -> **Remix Audio**, `re_resolve` -> **Re-select Audio Assets**, `update_intentions` -> **Save & Regenerate Audio**), with duplicate-submission locking (`inFlightRef`), HTTP 409 conflict reporting with explicit standard-render fallback option, and `GET /videos/{video_id}/jobs` polling (`["video-jobs", videoId]`).
+
+### 4. Render Audio Summary & Generation-Aware Media Integrity (`src/components/RenderAudioSummary.tsx`, `src/components/VideoPlayer.tsx`, `src/components/SubtitlesOutputView.tsx`)
+- Replaces legacy music metadata with `RenderAudioSummary`, displaying soundtrack status (`mixed`, `narration_only`, `intentionally_silent`, `fallback_narration_only`), planned/processed/mixed/omitted counts, per-bus summaries, final encoded loudness/true-peak measurements (with technical-target caveat), `render_execution_mode`, `audio_remux` captioned reuse telemetry, omissions, and collapsible technical diagnostics.
+- Updates `VideoPlayer.tsx` (`computeUncaptionedVideoVersion` and `computeCaptionedVideoVersion`) to key blob caches on authoritative artifact paths, `execution_id`, `encoded_audio_stream_hash`, and step finish/revision metadata rather than relying solely on `audio_plan_identity_hash`.
+- Refreshes both previews and subtitle queries when active `render` jobs finish, preserves Clean (No Subs) download when uncaptioned render is valid, and hides/marks stale captioned output when `captioned_burned === false` or `subtitles.status === "stale"`.
+
+### 5. Phase 3F.2 Completion (Formerly Deferred Backend-Dependent Capabilities)
+- Implemented in Phase 3F.2 following Phase 3F.1 backend approval:
+  - **Audio Library Browser (`/audio-library` + Storyboard modal)**: Uses `GET /audio-library/assets` and `GET /audio-library/assets/{asset_id}` (`src/app/audio-library/page.tsx`, `src/components/AudioLibraryBrowser.tsx`).
+  - **Authenticated Audio Preview**: Uses `GET /audio-library/assets/{asset_id}/preview` via `Authorization: Bearer` header (`src/lib/audio-preview.ts`, `src/components/AudioPreviewPlayer.tsx`).
+  - **Executed Audio Timeline**: Uses `render.audio_mix.executed_timeline` (`src/lib/audio-timeline.ts`, `src/components/ExecutedAudioTimelineView.tsx`).
+  - **Dedicated AI Audio Plan Regeneration**: Uses `POST /videos/{video_id}/audio/plan/regenerate` (`src/components/AudioPlanRegenerateControls.tsx`).
+
+---
+
+## Phase 3F.2: Final Frontend Audio Integration
+
+### 1. Audio Library Interface & Authenticated Preview
+- **Reusable Library Browser (`src/components/AudioLibraryBrowser.tsx`)**:
+  - Dedicated authenticated route `src/app/audio-library/page.tsx` linked in `Navbar.tsx` plus read-only modal entry point inside `StoryboardAudioSection.tsx`.
+  - Supports search (`q`), category filter (`music` / `ambience` / `sfx`), `eligible_only`, `mood`, `environment`, `tag`, `loop_suitable`, and offset pagination against `GET /audio-library/assets`, plus detailed inspector modal (`GET /audio-library/assets/{asset_id}`) showing usable regions, loudness, license/attribution provenance, quality notes, and explicit exclusion reasons. Strictly read-only (no uploads, deletions, external downloads, or manual asset overrides).
+- **Single-Active Authenticated Preview (`src/lib/audio-preview.ts`, `src/components/AudioPreviewPlayer.tsx`)**:
+  - Fetches preview blobs on demand via `api.audioLibrary.getPreviewBlob` with `Authorization: Bearer <token>` (never placing tokens in URL query parameters).
+  - Enforces a single active recording preview across library cards and resolved storyboard intentions, cancels superseded in-flight requests via `AbortController`, and revokes blob Object URLs through `ObjectUrlRegistry`. Clearly distinguishes previewing the **original source recording** from executed soundtrack playback.
+
+### 2. Resolved Asset Hydration & AI Audio Plan Regeneration
+- **Storyboard Resolved Metadata (`src/components/StoryboardAudioSection.tsx`)**:
+  - Consumes `resolved_audio_plan.items[*].selected_asset_summary` (display name, description, duration, license, source provider, creator, attribution, commercial/production eligibility) and batch-hydrates extended library metadata (moods, verified usable regions, quality notes, disk availability) via a single `GET /audio-library/assets?ids=...` call (`collectUniqueResolvedAssetIds`).
+- **Dedicated AI Audio Plan Regeneration (`src/components/AudioPlanRegenerateControls.tsx`, `src/components/StepDetailPanel.tsx`)**:
+  - Integrates `POST /videos/{video_id}/audio/plan/regenerate` (`AudioPlanRegenerateRequest`: optional `prompt`, `force_refresh`, `change_summary`) returning HTTP 202 and polling `["video", videoId]` / `["video-jobs", videoId]`.
+  - Resolves `meta.audio_direction_stale` without touching scenes, images, motion, or voiceover (invalidating only `render` and `subtitles`), persists active-job state via `_pending_audio_plan_regeneration` across browser refreshes, distinguishes `meta.audio_plan_only` runs from full storyboard reruns, and respects approval-enabled (`awaiting_approval`) vs approval-disabled (`done`) channel settings.
+
+### 3. Executed Audio Timeline, Telemetry & Stale Media Protection
+- **Executed Audio Timeline (`src/lib/audio-timeline.ts`, `src/components/ExecutedAudioTimelineView.tsx`)**:
+  - Renders 4 logical tracks (**Narration**, **Music**, **Ambience**, **Sound Effects**) using `render.audio_mix.executed_timeline` timestamps and `output_video_duration_seconds`.
+  - Stacks overlapping placements across lanes cleanly, represents repeated SFX occurrences independently (`occurrence_index`), displays Narration strictly as an aggregate duration span (without fabricated speech segments or waveforms), lists omitted cues separately without timeline coordinates, handles intentionally empty vs narration-only fallback states, provides a placement inspector (`source_start_seconds`–`source_end_seconds`, loop cycles/verification, optional technical gain), and withholds stale mix data.
+- **Render Telemetry & Stale Media Protection (`src/components/RenderAudioSummary.tsx`, `src/components/VideoPlayer.tsx`, `src/app/videos/[id]/page.tsx`)**:
+  - Updates `RenderAudioSummary` to surface `resolved_count` alongside intention vs placement counts (avoiding invalid % ratios across different units) and warns explicitly via `isAacPeakOvershoot` when `audio_remux.aac_peak_within_ceiling === false` (reporting `aac_remaining_overshoot_db`).
+  - Extends `VideoPlayer` and `VideoDetailPage` outdated/download guards to treat `storyboard.output.meta.audio_direction_stale === true` as stale for both uncaptioned and captioned previews/downloads (matching backend HTTP 409 behavior).
+
+---
+
 ## Testing & Quality Assurance
 
-- **Test Suite**: 266 tests passing across 18 test suites (`npm test`).
-  - Comprehensive Phase 2E & 2E.2 canonical motion contract tests in `tests/phase-2e-motion-contract.test.ts` (14 comprehensive test suites).
+- **Test Suite**: 286 tests passing across 20 test suites (`npm test`).
+  - Phase 3F.2 audio library, preview controller, AI audio plan regeneration, executed timeline, AAC overshoot, and UI guardrails in `tests/phase-3f2-audio-integration.test.ts` (9 tests).
+  - Phase 3F audio contracts, validation, regeneration API, cache invalidation, and legacy cleanup tests in `tests/phase-3f-audio-contract.test.ts` (11 tests).
+  - Phase 2E & 2E.2 canonical motion contract tests in `tests/phase-2e-motion-contract.test.ts`.
 - **TypeScript**: Strict type check with `npx tsc --noEmit` (0 errors).
 - **ESLint**: Complete lint check with `npm run lint` (0 errors, 0 warnings).
+- **Build**: Verified with `npx next build --webpack` (0 errors across all app routes including `/audio-library`; default `npm run build` with Next 16 Turbopack still hits an upstream `@tailwindcss/turbopack` panic unrelated to application code).

@@ -58,6 +58,16 @@ export function Navbar() {
               >
                 Channels
               </Link>
+              <Link
+                href="/audio-library"
+                className={`px-3 py-1.5 rounded-md transition ${
+                  pathname.startsWith("/audio-library")
+                    ? "bg-slate-100 text-indigo-700 font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                }`}
+              >
+                Audio Library
+              </Link>
             </nav>
           )}
         </div>

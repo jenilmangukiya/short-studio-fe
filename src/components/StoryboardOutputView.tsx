@@ -2,9 +2,13 @@
 
 import { useMemo, useState } from "react";
 import type {
+  AudioIntention,
+  AudioRegenerationMode,
   ImageItem,
   RenderData,
+  StepOut,
   StoryboardScene,
+  VideoDetail,
   VisualBeat,
   VoiceoverItem,
 } from "@/lib/types";
@@ -25,6 +29,7 @@ import { CollapsibleJson } from "./CollapsibleJson";
 import { VisualBeatCard } from "./VisualBeatCard";
 import { ImagePreviewModal } from "./ImagePreviewModal";
 import { StoryboardTimeline } from "./StoryboardTimeline";
+import { StoryboardAudioSection } from "./StoryboardAudioSection";
 
 export type { ValidatedScene, ValidatedStoryboard };
 
@@ -33,8 +38,14 @@ interface StoryboardOutputViewProps {
   isMock?: boolean;
   isStale?: boolean;
   onSave?: (updatedScenes: StoryboardScene[]) => Promise<void>;
+  onSaveAudioIntentions?: (updatedIntentions: AudioIntention[]) => Promise<void>;
+  onTriggerStandardRender?: () => Promise<void>;
+  onRequestStoryboardRerun?: () => void;
+  onAudioRegenerated?: (updatedVideo: VideoDetail, mode: AudioRegenerationMode) => void;
   isSaving?: boolean;
   videoId?: string;
+  scriptNarration?: string;
+  steps?: StepOut[];
   imageItems?: ImageItem[];
   isImagesStale?: boolean;
   voiceoverItems?: VoiceoverItem[];
@@ -48,8 +59,14 @@ export function StoryboardOutputView({
   isMock = false,
   isStale = false,
   onSave,
+  onSaveAudioIntentions,
+  onTriggerStandardRender,
+  onRequestStoryboardRerun,
+  onAudioRegenerated,
   isSaving = false,
   videoId,
+  scriptNarration,
+  steps,
   imageItems,
   isImagesStale = false,
   voiceoverItems,
@@ -173,7 +190,18 @@ export function StoryboardOutputView({
     );
   }
 
-  const { visual_style, style_source, total_seconds, warnings, meta } = parsed;
+  const {
+    visual_style,
+    style_source,
+    total_seconds,
+    warnings,
+    meta,
+    audio_intentions,
+    resolved_audio_plan,
+    audioValidationErrors,
+  } = parsed;
+
+  const isAudioDirectionStale = Boolean(meta?.audio_direction_stale);
 
   const isOutsideRecommended = total_seconds < 45 || total_seconds > 60;
 
@@ -227,7 +255,7 @@ export function StoryboardOutputView({
             <span>❌</span> Storyboard Validation Errors ({parsed.validationErrors.length}):
           </div>
           <p className="text-red-700 mb-2">
-            The storyboard contains missing or malformed visual beats. Downstream steps cannot proceed until it is regenerated:
+            The storyboard contains validation errors (visual beats or audio planning). Downstream steps cannot proceed until resolved:
           </p>
           <ul className="list-disc list-inside space-y-1 text-red-800 font-mono text-[11px]">
             {parsed.validationErrors.map((err, idx) => (
@@ -372,6 +400,27 @@ export function StoryboardOutputView({
           onSelectBeat={handleSelectBeatFromTimeline}
         />
       )}
+
+      {/* Canonical Storyboard Audio Management Section */}
+      <StoryboardAudioSection
+        videoId={videoId}
+        scenes={scenes}
+        scriptNarration={scriptNarration}
+        audioIntentions={audio_intentions ?? []}
+        resolvedAudioPlan={resolved_audio_plan}
+        audioValidationErrors={audioValidationErrors ?? []}
+        isAudioDirectionStale={isAudioDirectionStale}
+        isStoryboardStale={isStale}
+        isStoryboardInvalid={!parsed.isValid}
+        isRenderStale={isRenderStale}
+        renderData={renderData}
+        steps={steps}
+        onSaveAudioIntentions={onSaveAudioIntentions}
+        onTriggerStandardRender={onTriggerStandardRender}
+        onRequestStoryboardRerun={onRequestStoryboardRerun}
+        onAudioRegenerated={onAudioRegenerated}
+        isSaving={isSaving}
+      />
 
       {/* Narrative Scene Groups in Sequential Order */}
       <div className="space-y-4">

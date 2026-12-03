@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import type {
   RenderData,
   RenderMeta,
+  ResolvedAudioPlan,
   StepOut,
   StepStatus,
   StoryboardScene,
@@ -21,6 +22,8 @@ import {
 import { VideoPlayer } from "./VideoPlayer";
 import { CollapsibleJson } from "./CollapsibleJson";
 import { StoryboardTimeline } from "./StoryboardTimeline";
+import { RenderAudioSummary } from "./RenderAudioSummary";
+import { AudioRegenerationControls } from "./AudioRegenerationControls";
 
 interface RenderOutputViewProps {
   videoId: string;
@@ -35,6 +38,10 @@ interface RenderOutputViewProps {
   storyboardScenes?: StoryboardScene[];
   voiceoverItems?: VoiceoverItem[];
   correlation?: BeatCorrelationResult | null;
+  allSteps?: StepOut[];
+  isAudioDirectionStale?: boolean;
+  isStoryboardInvalid?: boolean;
+  onTriggerStandardRender?: () => Promise<void>;
 }
 
 interface ValidatedRenderOutput {
@@ -103,6 +110,10 @@ export function RenderOutputView({
   storyboardScenes,
   voiceoverItems,
   correlation: propCorrelation,
+  allSteps,
+  isAudioDirectionStale = false,
+  isStoryboardInvalid = false,
+  onTriggerStandardRender,
 }: RenderOutputViewProps) {
   const parsed = useMemo(() => parseAndValidateRender(output), [output]);
   const renderData = parsed?.data ?? null;
@@ -125,7 +136,21 @@ export function RenderOutputView({
       (!stepStatus && hasVideoPath)) &&
     !isRunning &&
     !isStale &&
+    !isAudioDirectionStale &&
     hasVideoPath;
+
+  const storyboardResolvedPlan = useMemo(() => {
+    const sbStep = allSteps?.find((s) => s.name === "storyboard");
+    const sbOut =
+      sbStep?.output && typeof sbStep.output === "object" && !Array.isArray(sbStep.output)
+        ? (sbStep.output as Record<string, unknown>)
+        : undefined;
+    const rawPlan = sbOut?.resolved_audio_plan;
+    if (rawPlan && typeof rawPlan === "object" && !Array.isArray(rawPlan)) {
+      return rawPlan as ResolvedAudioPlan;
+    }
+    return null;
+  }, [allSteps]);
 
   const rawFinishedAt =
     renderStep?.finished_at !== undefined
@@ -265,6 +290,33 @@ export function RenderOutputView({
         </div>
       )}
 
+      {/* Canonical Render Soundtrack & Remux Telemetry Summary */}
+      <RenderAudioSummary
+        render={render}
+        meta={meta}
+        isStale={isStale || isAudioDirectionStale}
+        staleReason={
+          isAudioDirectionStale
+            ? "Video Bible audio direction changed; regenerate the AI audio plan and re-render or remix to see the updated soundtrack."
+            : isStale
+            ? "Render output is stale relative to current storyboard/voiceover/audio inputs."
+            : undefined
+        }
+        resolvedAudioPlan={storyboardResolvedPlan}
+      />
+
+      {/* Audio-Only Regeneration Controls */}
+      {allSteps && allSteps.length > 0 && (
+        <AudioRegenerationControls
+          videoId={videoId}
+          steps={allSteps}
+          isAudioDirectionStale={isAudioDirectionStale}
+          isStoryboardInvalid={isStoryboardInvalid}
+          onTriggerStandardRender={onTriggerStandardRender}
+          compact={true}
+        />
+      )}
+
       {/* Storyboard & Render Execution Timeline */}
       {correlation ? (
         <StoryboardTimeline
@@ -348,7 +400,9 @@ export function RenderOutputView({
           showDownloadButton={true}
           isReady={isReady}
           isRendering={isRunning}
-          isStale={isStale}
+          isStale={isStale || isAudioDirectionStale}
+          steps={allSteps}
+          previewUncaptioned={true}
         />
       </div>
 
