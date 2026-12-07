@@ -137,24 +137,49 @@ export function ExecutedAudioTimelineView({
         </label>
       </div>
 
-      {/* Intentionally empty or narration-only fallback state */}
+      {/* Honest Outcome-Aware Timeline Banners (Never Conflate Silence vs Missing Plan vs Unresolved) */}
       {model.isNarrationOnlyFallback && (
         <div
-          className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900"
+          className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-[11px] text-rose-900"
           data-testid="timeline-narration-fallback-notice"
         >
-          <strong>Narration-Only Fallback:</strong>{" "}
+          <strong>Mixing Failure Fallback (Narration-Only):</strong>{" "}
           {timeline.fallback_reason ||
+            model.outcomeSummary ||
             "Mixing fell back to raw narration without background music, ambience, or sound effects."}
         </div>
       )}
 
       {model.isIntentionallyEmpty && (
         <div
-          className="rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] text-slate-600"
+          className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-2.5 text-[11px] text-indigo-900"
           data-testid="timeline-intentionally-empty-notice"
         >
-          <strong>Intentionally Narration-Only Soundtrack:</strong> No music, ambience, or sound effects were planned for this video.
+          <strong>Intentional Narration-Only Soundtrack:</strong>{" "}
+          {model.outcomeSummary ||
+            "No background music, ambience, or sound effects were intended for this video."}
+        </div>
+      )}
+
+      {model.isMissingAudioPlan && (
+        <div
+          className="rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] text-slate-700"
+          data-testid="timeline-missing-plan-notice"
+        >
+          <strong>No Audio Plan Provided:</strong>{" "}
+          {model.outcomeSummary ||
+            "This render received 0 audio intentions and no resolved audio plan (distinct from intentional silence)."}
+        </div>
+      )}
+
+      {model.isUnresolvedOrOmittedEmpty && (
+        <div
+          className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-950"
+          data-testid="timeline-unresolved-empty-notice"
+        >
+          <strong>Requested Soundtrack Not Mixed (Narration-Only Video):</strong>{" "}
+          {model.outcomeSummary ||
+            "Optional audio was planned, but all cues were unresolved or omitted before mixing (not intentional silence)."}
         </div>
       )}
 
@@ -404,7 +429,7 @@ export function ExecutedAudioTimelineView({
         </div>
       )}
 
-      {/* Omitted Placements Listed Separately (Never Assigned Fabricated Positions) */}
+      {/* Non-Silence Omitted Placements Listed Separately (Never Assigned Fabricated Positions) */}
       {model.omittedPlacements.length > 0 && (
         <div
           className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 space-y-1.5 text-xs"
@@ -414,7 +439,7 @@ export function ExecutedAudioTimelineView({
             Omitted Cues Not Placed on Timeline ({model.omittedPlacements.length})
           </span>
           <p className="text-[10px] text-amber-800">
-            These intentions or occurrences did not enter the final mix and therefore have no timeline coordinates.
+            These intentions or occurrences did not enter the final mix (due to unresolved assets or anchor/processing safety boundaries) and therefore have no timeline coordinates.
           </p>
           <ul className="space-y-1 text-[11px] text-amber-950">
             {model.omittedPlacements.map((om) => (
@@ -435,6 +460,31 @@ export function ExecutedAudioTimelineView({
                   </span>
                 )}
                 <span>{om.omission_reason || "Omitted during mix"}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Honest Representation for Explicit Silence Intentions (Never Shown as Executed Mute Windows) */}
+      {model.silencePlacements.length > 0 && (
+        <div
+          className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 space-y-1 text-xs"
+          data-testid="timeline-silence-cues"
+        >
+          <span className="font-bold text-indigo-950 block">
+            Intentional Silence Intentions ({model.silencePlacements.length})
+          </span>
+          <p className="text-[10px] text-indigo-800">
+            Silence intentions specify adding no audio clip for that cue; they do not mute or automate overlapping continuous music or ambience layers.
+          </p>
+          <ul className="space-y-1 text-[11px] text-indigo-950">
+            {model.silencePlacements.map((sc) => (
+              <li
+                key={sc.placement_id}
+                className="bg-white/80 rounded px-2 py-1 border border-indigo-200/70 font-mono text-[10px]"
+              >
+                {sc.intention_id}: {sc.omission_reason || "Intentional silence (no clip mixed)"}
               </li>
             ))}
           </ul>

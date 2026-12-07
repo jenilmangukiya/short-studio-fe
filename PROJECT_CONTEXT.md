@@ -380,9 +380,28 @@ The video detail page header features a four-tier duration lifecycle indicator:
 
 ---
 
+## Phase 3G.1D: Audio Planning and Execution Diagnostics — Frontend Integration
+
+### 1. Canonical Contracts & Honest Semantics (`src/lib/types.ts`, `src/lib/audio.ts`, `src/lib/audio-timeline.ts`)
+- **Planning & Outcome Types**: Added exact backend unions `AudioMusicDecision`, `AudioSoundDesignDecision`, `AudioPlanOutcome`, and `AudioOutcomeCode` matching `app/audio/ai_planner.py` and `app/audio/mixer.py`, extended `ResolvedAudioPlan` with `intentional_silence?: boolean`, extended `StoryboardMeta` with `audio_plan_outcome`, `audio_plan_music_decision`, `audio_plan_sound_design_decision`, `audio_plan_fallback_reason`, `visual_storyboard_*`, `audio_plan_*`, and identity hashes, and extended `ExecutedAudioTimeline` and `AudioMixTelemetry` with `outcome_code` and `outcome_summary`.
+- **Outcome & Decision Helpers (`src/lib/audio.ts`, `src/lib/audio-timeline.ts`)**:
+  - Added `resolveStoryboardAudioPlanDiagnostics`, `getMusicDecisionDisplay`, `getSoundDesignDecisionDisplay`, and `getAudioOutcomeDisplay` supporting all 7 `AudioOutcomeCode` outcomes without conflating missing audio plans or unresolved audio with intentional silence, or optional cue omissions with FFmpeg crashes.
+
+### 2. Storyboard Audio Planning & Stage Telemetry (`src/components/StoryboardAudioSection.tsx`, `src/components/StoryboardOutputView.tsx`)
+- Surfaces dedicated canonical planning outcome banners distinguishing planned soundtracks, partial resolution, unresolved requested recordings, music-only creative decisions, intentional narration-only silence, missing audio plans, and degraded planning fallback (displaying `audio_plan_fallback_reason` verbatim alongside **Regenerate AI Audio Plan**).
+- Renders explicit human-readable music (`Use Video Bible Music`, `Custom Music`, `Omit Music`) and sound-design decision badges without altering client PATCH/regenerate payloads (never sending server-owned `resolved_audio_plan` or `meta`).
+- Displays per-stage Visual Storyboard (`visual_storyboard_*`) and Dedicated AI Audio Planning (`audio_plan_*`) telemetry inside `StoryboardOutputView` Details & Metadata while preserving the 8-step UI (zero invented live progress percentages or extra steps).
+
+### 3. Render Outcome Diagnostics & Honest Silence Representation (`src/components/RenderAudioSummary.tsx`, `src/components/ExecutedAudioTimelineView.tsx`, `src/components/AudioIntentionEditorModal.tsx`)
+- Integrates all 7 `AudioOutcomeCode` states (`mixed_soundtrack`, `partial_audio_resolution`, `intentional_narration_only`, `no_audio_plan`, `unresolved_requested_audio`, `timeline_or_processing_omitted`, `mixing_failure_fallback`) using backend `outcome_summary` and alerting clearly when a rendered video omits requested soundtrack layers.
+- Separates intentional silence cues (`omission_reason_code === "intentionally_silent"` / `behavior === "silence"`) from mixed timeline intervals and non-silence omissions, explicitly stating that silence cues do not mute overlapping continuous music or ambience beds and never fabricating mute intervals or volume automation.
+
+---
+
 ## Testing & Quality Assurance
 
-- **Test Suite**: 286 tests passing across 20 test suites (`npm test`).
+- **Test Suite**: 294 tests passing across 21 test suites (`npm test`).
+  - Phase 3G.1D canonical planning outcomes, all 7 render `outcome_code` states, honest silence semantics, music omission labels, and editing/stale guardrails in `tests/phase-3g1d-audio-diagnostics.test.ts` (8 tests).
   - Phase 3F.2 audio library, preview controller, AI audio plan regeneration, executed timeline, AAC overshoot, and UI guardrails in `tests/phase-3f2-audio-integration.test.ts` (9 tests).
   - Phase 3F audio contracts, validation, regeneration API, cache invalidation, and legacy cleanup tests in `tests/phase-3f-audio-contract.test.ts` (11 tests).
   - Phase 2E & 2E.2 canonical motion contract tests in `tests/phase-2e-motion-contract.test.ts`.

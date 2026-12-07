@@ -12,7 +12,7 @@ import type {
   RenderMeta,
   ResolvedAudioPlan,
 } from "@/lib/types";
-import { getMixStatusDisplay } from "@/lib/audio";
+import { getAudioOutcomeDisplay, getMixStatusDisplay } from "@/lib/audio";
 import { isAacPeakOvershoot } from "@/lib/audio-timeline";
 import { ExecutedAudioTimelineView } from "./ExecutedAudioTimelineView";
 
@@ -145,13 +145,24 @@ export function RenderAudioSummary({
         isMixed: render.audio_source === "mixed_soundtrack",
       };
 
+  const outcomeDisplay = getAudioOutcomeDisplay({
+    audioMix,
+    timeline: audioMix?.executed_timeline,
+  });
+
   const encodedMeas = audioMix?.final_encoded_measurements;
   const fallbackPcmMeas = audioMix?.final_pcm_measurements;
   const displayMeas = encodedMeas ?? fallbackPcmMeas;
   const isEncodedMeas = Boolean(encodedMeas);
 
   const busMeasurements = audioMix?.bus_measurements ?? {};
-  const omissions = audioMix?.omissions ?? [];
+  const allOmissions = audioMix?.omissions ?? [];
+  const omissions = allOmissions.filter(
+    (o) => o.reason_code !== "intentionally_silent"
+  );
+  const silenceOmissions = allOmissions.filter(
+    (o) => o.reason_code === "intentionally_silent"
+  );
   const clipGains = audioMix?.clip_gains ?? [];
   const mixWarnings = [
     ...(audioMix?.warnings ?? []),
@@ -177,10 +188,12 @@ export function RenderAudioSummary({
 
         <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
           <span
-            className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${mixDisplay.badgeClass}`}
+            className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${
+              outcomeDisplay?.badgeClass ?? mixDisplay.badgeClass
+            }`}
             data-testid="audio-mix-status-badge"
           >
-            {mixDisplay.label}
+            {outcomeDisplay?.label ?? mixDisplay.label}
           </span>
           <span
             className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${
@@ -221,8 +234,34 @@ export function RenderAudioSummary({
         </div>
       )}
 
+      {/* Canonical Outcome Diagnostics Banner (Covers all 7 AudioOutcomeCode States Honestly) */}
+      {outcomeDisplay && (
+        <div
+          className={`rounded-xl border p-3.5 text-xs space-y-1 ${outcomeDisplay.bannerClass}`}
+          data-testid="audio-outcome-banner"
+          data-outcome-code={outcomeDisplay.code ?? "legacy"}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold">
+              {outcomeDisplay.isMixingFailure
+                ? "⚠️ FFmpeg Audio Mixing Failure Fallback — Completed Video Contains Narration Only"
+                : outcomeDisplay.missingRequestedSoundtrack
+                ? "⚠️ Requested Soundtrack Incomplete / Not Present in Rendered Video"
+                : outcomeDisplay.label}
+            </span>
+          </div>
+          <p className="text-[11px] leading-relaxed">{outcomeDisplay.summary}</p>
+          {outcomeDisplay.missingRequestedSoundtrack && !outcomeDisplay.isMixingFailure && (
+            <p className="text-[11px] opacity-90">
+              Note: This is a soundtrack planning/resolution/omission outcome rather than intentional silence or an FFmpeg crash. Inspect omitted/unresolved items below or update Storyboard audio intentions.
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Explicit Fallback Warning (Never treated as mixed success) */}
-      {(audioMix?.fallback_used || mixDisplay.isFallback) && (
+      {(audioMix?.fallback_used || mixDisplay.isFallback) &&
+        outcomeDisplay?.code !== "mixing_failure_fallback" && (
         <div
           className="rounded-xl bg-amber-50 border border-amber-300 p-3.5 text-xs text-amber-950 space-y-1"
           data-testid="narration-fallback-banner"
@@ -445,9 +484,9 @@ export function RenderAudioSummary({
         </div>
       )}
 
-      {/* Omissions List */}
+      {/* Non-Silence Omissions List */}
       {omissions.length > 0 && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-1.5 text-xs">
+        <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-1.5 text-xs" data-testid="render-audio-omissions">
           <span className="font-bold text-amber-950 block">
             Omitted Audio Placements ({omissions.length})
           </span>
@@ -464,6 +503,18 @@ export function RenderAudioSummary({
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {/* Silence Cues Listed Separately (Never Presented as Failures or Mute Windows) */}
+      {silenceOmissions.length > 0 && (
+        <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 space-y-1 text-xs" data-testid="render-audio-silence-cues">
+          <span className="font-bold text-indigo-950 block">
+            Intentional Silence Intentions ({silenceOmissions.length})
+          </span>
+          <p className="text-[10px] text-indigo-800">
+            Silence intentions do not emit audio clips or mute overlapping continuous music/ambience layers.
+          </p>
         </div>
       )}
 

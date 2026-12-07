@@ -408,6 +408,7 @@ export function StoryboardOutputView({
         scriptNarration={scriptNarration}
         audioIntentions={audio_intentions ?? []}
         resolvedAudioPlan={resolved_audio_plan}
+        meta={meta}
         audioValidationErrors={audioValidationErrors ?? []}
         isAudioDirectionStale={isAudioDirectionStale}
         isStoryboardStale={isStale}
@@ -665,6 +666,7 @@ export function StoryboardOutputView({
         {detailsOpen && (
           <div className="p-3.5 space-y-3 bg-white border-t border-slate-200">
             {meta ? (
+              <>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
                 <div>
                   <span className="text-slate-400 block">Latency:</span>
@@ -717,6 +719,93 @@ export function StoryboardOutputView({
                   </div>
                 )}
               </div>
+
+              {(meta.visual_storyboard_model ||
+                meta.audio_plan_model ||
+                meta.audio_plan_outcome ||
+                meta.audio_plan_identity_hash) && (
+                <div
+                  className="pt-3 border-t border-slate-100 space-y-2.5 text-[11px]"
+                  data-testid="storyboard-stage-telemetry"
+                >
+                  {(meta.visual_storyboard_model ||
+                    meta.visual_storyboard_latency_seconds !== undefined ||
+                    meta.audio_plan_model ||
+                    meta.audio_plan_latency_seconds !== undefined) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(meta.visual_storyboard_model ||
+                        meta.visual_storyboard_latency_seconds !== undefined) && (
+                        <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                            Visual Storyboard Stage
+                          </span>
+                          <p className="text-slate-700 font-mono text-[10px]">
+                            {meta.visual_storyboard_provider || meta.provider || "llm"} :{" "}
+                            {meta.visual_storyboard_model || meta.model || "default"}
+                            {meta.visual_storyboard_prompt_version
+                              ? ` (${meta.visual_storyboard_prompt_version})`
+                              : ""}
+                          </p>
+                          <p className="text-slate-600 text-[10px]">
+                            Attempts: {meta.visual_storyboard_attempts ?? meta.attempts ?? 1}
+                            {meta.visual_storyboard_latency_seconds !== undefined
+                              ? ` • ${meta.visual_storyboard_latency_seconds.toFixed(2)}s`
+                              : ""}
+                            {meta.visual_storyboard_input_tokens !== undefined
+                              ? ` • ${meta.visual_storyboard_input_tokens}/${meta.visual_storyboard_output_tokens ?? 0} tok`
+                              : ""}
+                          </p>
+                        </div>
+                      )}
+
+                      {(meta.audio_plan_model ||
+                        meta.audio_plan_latency_seconds !== undefined ||
+                        meta.audio_plan_outcome) && (
+                        <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                            Dedicated AI Audio Planning Stage
+                          </span>
+                          <p className="text-slate-700 font-mono text-[10px]">
+                            {meta.audio_plan_provider || "local"} :{" "}
+                            {meta.audio_plan_model || "n/a"}
+                            {meta.audio_plan_prompt_version
+                              ? ` (${meta.audio_plan_prompt_version})`
+                              : ""}
+                          </p>
+                          <p className="text-slate-600 text-[10px]">
+                            Attempts: {meta.audio_plan_attempts ?? 0}
+                            {meta.audio_plan_latency_seconds !== undefined
+                              ? ` • ${meta.audio_plan_latency_seconds.toFixed(2)}s`
+                              : ""}
+                            {meta.audio_plan_input_tokens !== undefined
+                              ? ` • ${meta.audio_plan_input_tokens}/${meta.audio_plan_output_tokens ?? 0} tok`
+                              : ""}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(meta.audio_direction_hash ||
+                    meta.storyboard_visual_context_hash ||
+                    meta.audio_plan_identity_hash) && (
+                    <div className="rounded bg-slate-50 border border-slate-200 p-2 text-[10px] font-mono text-slate-500 space-y-0.5 break-all">
+                      {meta.audio_direction_hash && (
+                        <div>audio_direction_hash: {meta.audio_direction_hash}</div>
+                      )}
+                      {meta.storyboard_visual_context_hash && (
+                        <div>
+                          storyboard_visual_context_hash: {meta.storyboard_visual_context_hash}
+                        </div>
+                      )}
+                      {meta.audio_plan_identity_hash && (
+                        <div>audio_plan_identity_hash: {meta.audio_plan_identity_hash}</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
             ) : (
               <p className="text-slate-400 italic text-xs">No generation metadata available.</p>
             )}

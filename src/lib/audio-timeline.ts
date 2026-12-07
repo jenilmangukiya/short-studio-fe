@@ -1,6 +1,7 @@
 import type {
   AudioBus,
   AudioMixTelemetry,
+  AudioOutcomeCode,
   AudioRemuxTelemetry,
   ExecutedAudioPlacement,
   ExecutedAudioTimeline,
@@ -28,10 +29,15 @@ export interface ExecutedTimelineModel {
   outputDurationSeconds: number;
   narrationDurationSeconds: number;
   narrationWidthPercent: number;
+  outcomeCode: AudioOutcomeCode | null;
+  outcomeSummary: string | null;
   isIntentionallyEmpty: boolean;
+  isMissingAudioPlan: boolean;
+  isUnresolvedOrOmittedEmpty: boolean;
   isNarrationOnlyFallback: boolean;
   tracks: TimelineBusTrack[];
   omittedPlacements: ExecutedAudioPlacement[];
+  silencePlacements: ExecutedAudioPlacement[];
   mixedPlacements: ExecutedAudioPlacement[];
 }
 
@@ -152,7 +158,13 @@ export function buildExecutedTimelineModel(
       : 0;
 
   const mixedPlacements = timeline.placements.filter((p) => p.status === "mixed");
-  const omittedPlacements = timeline.placements.filter((p) => p.status === "omitted");
+  const allOmitted = timeline.placements.filter((p) => p.status === "omitted");
+  const silencePlacements = allOmitted.filter(
+    (p) => p.omission_reason_code === "intentionally_silent"
+  );
+  const omittedPlacements = allOmitted.filter(
+    (p) => p.omission_reason_code !== "intentionally_silent"
+  );
 
   const tracks: TimelineBusTrack[] = BUS_TRACK_DEFS.map(({ category, label }) => {
     const categoryPlacements = mixedPlacements.filter(
@@ -167,23 +179,52 @@ export function buildExecutedTimelineModel(
     };
   });
 
+  const outcomeCode = timeline.outcome_code ?? null;
+  const outcomeSummary =
+    typeof timeline.outcome_summary === "string" && timeline.outcome_summary.trim()
+      ? timeline.outcome_summary.trim()
+      : null;
+
   const isNarrationOnlyFallback =
-    Boolean(timeline.fallback_used) || timeline.status === "fallback_narration_only";
+    outcomeCode === "mixing_failure_fallback" ||
+    Boolean(timeline.fallback_used) ||
+    timeline.status === "fallback_narration_only";
 
   const isIntentionallyEmpty =
     !isNarrationOnlyFallback &&
-    timeline.planned_count === 0 &&
-    timeline.mixed_count === 0 &&
-    mixedPlacements.length === 0;
+    (outcomeCode === "intentional_narration_only" ||
+      timeline.status === "intentionally_silent");
+
+  const isMissingAudioPlan =
+    !isNarrationOnlyFallback &&
+    !isIntentionallyEmpty &&
+    (outcomeCode === "no_audio_plan" ||
+      (timeline.status === "narration_only" &&
+        timeline.planned_count === 0 &&
+        mixedPlacements.length === 0));
+
+  const isUnresolvedOrOmittedEmpty =
+    !isNarrationOnlyFallback &&
+    !isIntentionallyEmpty &&
+    !isMissingAudioPlan &&
+    mixedPlacements.length === 0 &&
+    (outcomeCode === "unresolved_requested_audio" ||
+      outcomeCode === "timeline_or_processing_omitted" ||
+      timeline.planned_count > 0);
 
   return {
     outputDurationSeconds: safeTotal,
     narrationDurationSeconds,
     narrationWidthPercent,
+    outcomeCode,
+    outcomeSummary,
     isIntentionallyEmpty,
+    isMissingAudioPlan,
+    isUnresolvedOrOmittedEmpty,
     isNarrationOnlyFallback,
     tracks,
     omittedPlacements,
+    silencePlacements,
     mixedPlacements,
   };
 }

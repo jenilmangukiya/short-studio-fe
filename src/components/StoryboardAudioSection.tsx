@@ -13,6 +13,7 @@ import type {
   ResolvedAudioItem,
   ResolvedAudioPlan,
   StepOut,
+  StoryboardMeta,
   StoryboardScene,
   VideoDetail,
 } from "@/lib/types";
@@ -24,10 +25,13 @@ import {
   deriveAssetDisplayName,
   formatTimingAnchor,
   getDurationModeLabel,
+  getMusicDecisionDisplay,
   getPlaybackBehaviorLabel,
   getProminenceLabel,
   getResolutionStatusDisplay,
+  getSoundDesignDecisionDisplay,
   groupAudioIntentionsByCategory,
+  resolveStoryboardAudioPlanDiagnostics,
   validateAudioIntentionsList,
 } from "@/lib/audio";
 import { collectUniqueResolvedAssetIds } from "@/lib/audio-timeline";
@@ -43,6 +47,7 @@ interface StoryboardAudioSectionProps {
   scriptNarration?: string;
   audioIntentions: AudioIntention[];
   resolvedAudioPlan?: ResolvedAudioPlan | null;
+  meta?: StoryboardMeta | null;
   audioValidationErrors?: string[];
   isAudioDirectionStale?: boolean;
   isStoryboardStale?: boolean;
@@ -427,10 +432,15 @@ function AudioIntentionCard({
                 </>
               );
             })()
-          ) : resolved.status === "omitted_silence" ? (
-            <p className="text-slate-600">
-              Intentional silence — no audio asset required for this moment.
-            </p>
+          ) : resolved.status === "omitted_silence" || intention.playback.behavior === "silence" ? (
+            <div className="space-y-1 text-slate-600">
+              <p className="font-semibold text-indigo-900">
+                Intentional silence cue — no audio asset selected.
+              </p>
+              <p className="text-[10px] text-slate-500">
+                Silence cues omit adding a sound recording for this moment; they do not mute overlapping continuous music or ambience beds.
+              </p>
+            </div>
           ) : (
             <div className="space-y-1">
               <p className="font-semibold text-amber-900">
@@ -475,6 +485,11 @@ function AudioIntentionCard({
                 </p>
               ))}
             </div>
+          ) : intention.playback.behavior === "silence" ||
+            resolved?.status === "omitted_silence" ? (
+            <p className="text-slate-600 italic">
+              Not mixed (silence cue adds no audio clip and creates no mute interval).
+            </p>
           ) : mixCorrelation.state === "omitted" ? (
             <div className="space-y-1">
               <p className="text-amber-900 font-semibold">Omitted during render</p>
@@ -501,6 +516,7 @@ export function StoryboardAudioSection({
   scriptNarration = "",
   audioIntentions,
   resolvedAudioPlan,
+  meta,
   audioValidationErrors = [],
   isAudioDirectionStale = false,
   isStoryboardStale = false,
@@ -625,11 +641,23 @@ export function StoryboardAudioSection({
     }
   };
 
-  const unresolvedCount = !isAudioDirectionStale
-    ? (resolvedAudioPlan?.items || []).filter((it) =>
-        it.status.startsWith("unresolved_")
-      ).length
-    : 0;
+  const planDiagnostics = useMemo(
+    () =>
+      resolveStoryboardAudioPlanDiagnostics({
+        meta,
+        audioIntentions: activeIntentions,
+        resolvedAudioPlan,
+        isAudioDirectionStale,
+      }),
+    [meta, activeIntentions, resolvedAudioPlan, isAudioDirectionStale]
+  );
+
+  const musicDecisionDisplay = getMusicDecisionDisplay(planDiagnostics.musicDecision);
+  const soundDesignDecisionDisplay = getSoundDesignDecisionDisplay(
+    planDiagnostics.soundDesignDecision
+  );
+
+  const unresolvedCount = planDiagnostics.unresolvedCount;
 
   return (
     <div
@@ -724,6 +752,74 @@ export function StoryboardAudioSection({
         </div>
       )}
 
+      {/* Canonical Audio Planning Decision & Diagnostic Summary */}
+      {!isAudioDirectionStale && (
+        <div
+          className={`rounded-xl border p-3.5 text-xs space-y-2 ${planDiagnostics.panelClass}`}
+          data-testid="storyboard-audio-plan-diagnostics"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${planDiagnostics.badgeClass}`}
+                data-testid="audio-plan-outcome-badge"
+              >
+                {planDiagnostics.badgeLabel}
+              </span>
+              <span className="font-bold">{planDiagnostics.headline}</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {musicDecisionDisplay && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${musicDecisionDisplay.badgeClass}`}
+                  title={musicDecisionDisplay.description}
+                  data-testid="audio-plan-music-decision-badge"
+                >
+                  Music: {musicDecisionDisplay.label}
+                </span>
+              )}
+              {soundDesignDecisionDisplay && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${soundDesignDecisionDisplay.badgeClass}`}
+                  title={soundDesignDecisionDisplay.description}
+                  data-testid="audio-plan-sound-design-badge"
+                >
+                  Sound Design: {soundDesignDecisionDisplay.label}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <p className="text-[11px] leading-relaxed opacity-90">
+            {planDiagnostics.explanation}
+          </p>
+
+          {planDiagnostics.hasDegradedFallback && (
+            <div
+              className="rounded-lg bg-white/80 border border-rose-200 p-2.5 text-[11px] text-rose-900 space-y-1"
+              data-testid="audio-plan-degraded-fallback-notice"
+            >
+              {planDiagnostics.fallbackReason && (
+                <p>
+                  <strong className="font-semibold">Fallback reason:</strong>{" "}
+                  {planDiagnostics.fallbackReason}
+                </p>
+              )}
+              <p className="text-rose-800">
+                Use <strong>Regenerate AI Audio Plan</strong> below to retry dedicated AI audio planning while keeping scenes, visual beats, images, and voiceover untouched.
+              </p>
+            </div>
+          )}
+
+          {hasUnsavedChanges && (
+            <p className="text-[11px] font-medium text-indigo-800 bg-indigo-50/80 border border-indigo-200 rounded px-2.5 py-1.5">
+              Unsaved intention edits are shown in draft cards below; save your edits or regenerate the AI audio plan to update server resolution and outcome diagnostics.
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Validation Errors */}
       {draftValidationErrors.length > 0 && (
         <div
@@ -781,19 +877,48 @@ export function StoryboardAudioSection({
         </div>
       )}
 
-      {/* Empty Audio Plan State */}
+      {/* Empty Audio Plan State (Explicitly Distinguish Intentional Silence vs Missing Plan vs Empty) */}
       {activeIntentions.length === 0 &&
-        (!resolvedAudioPlan || resolvedAudioPlan.items.length === 0 || isAudioDirectionStale) && (
+        (!resolvedAudioPlan || resolvedAudioPlan.items.length === 0) &&
+        !isAudioDirectionStale && (
           <div
-            className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center space-y-2"
+            className={`rounded-xl border border-dashed p-5 text-center space-y-1.5 ${
+              planDiagnostics.isIntentionalSilence
+                ? "border-indigo-300 bg-indigo-50/40"
+                : planDiagnostics.isMissingPlan
+                ? "border-amber-300 bg-amber-50/40"
+                : "border-slate-300 bg-slate-50/70"
+            }`}
             data-testid="empty-audio-plan"
           >
-            <p className="text-xs font-semibold text-slate-700">
-              Intentionally Empty Audio Plan (Narration Only)
-            </p>
-            <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-              No background music, ambience, or sound effects are requested. Videos without optional audio layers render cleanly with narration only.
-            </p>
+            {planDiagnostics.isIntentionalSilence ? (
+              <>
+                <p className="text-xs font-semibold text-indigo-900">
+                  Intentional Narration-Only Audio Plan
+                </p>
+                <p className="text-[11px] text-indigo-800 max-w-md mx-auto">
+                  This storyboard intentionally chose narration-only playback with zero background music, ambience, or sound effects.
+                </p>
+              </>
+            ) : planDiagnostics.isMissingPlan ? (
+              <>
+                <p className="text-xs font-semibold text-amber-900">
+                  Missing Audio Plan
+                </p>
+                <p className="text-[11px] text-amber-800 max-w-md mx-auto">
+                  No resolved audio plan is attached to this storyboard yet. Run Regenerate AI Audio Plan or add intentions if a soundtrack is desired.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs font-semibold text-slate-700">
+                  No Audio Intentions Planned (Narration Only)
+                </p>
+                <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                  The resolved audio plan currently has 0 items and does not carry an intentional silence decision. Add intentions or regenerate AI audio planning to plan sound layers.
+                </p>
+              </>
+            )}
           </div>
         )}
 

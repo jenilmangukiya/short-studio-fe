@@ -5,12 +5,17 @@ import type {
   AudioIntention,
   AudioMixStatus,
   AudioMixTelemetry,
+  AudioMusicDecision,
+  AudioOutcomeCode,
+  AudioPlanOutcome,
   AudioPlaybackIntent,
   AudioProminence,
   AudioRegenerationMode,
+  AudioSoundDesignDecision,
   AudioTimingAnchor,
   ClipGainDecision,
   DurationMode,
+  ExecutedAudioTimeline,
   MusicCueDirection,
   PlaybackBehavior,
   ProcessingOmission,
@@ -20,6 +25,7 @@ import type {
   ResolvedAudioItem,
   ResolvedAudioPlan,
   StepOut,
+  StoryboardMeta,
   StoryboardScene,
   SubtitleData,
   SubtitleMeta,
@@ -74,6 +80,35 @@ export const AUDIO_REGENERATION_MODES = [
   "update_intentions",
 ] as const satisfies readonly AudioRegenerationMode[];
 
+export const AUDIO_MUSIC_DECISIONS = [
+  "use_video_bible_music",
+  "custom_music",
+  "omit_music",
+] as const satisfies readonly AudioMusicDecision[];
+
+export const AUDIO_SOUND_DESIGN_DECISIONS = [
+  "planned_cues",
+  "music_only",
+  "intentional_silence",
+] as const satisfies readonly AudioSoundDesignDecision[];
+
+export const AUDIO_PLAN_OUTCOMES = [
+  "planned",
+  "intentional_silence",
+  "music_only",
+  "degraded_fallback",
+] as const satisfies readonly AudioPlanOutcome[];
+
+export const AUDIO_OUTCOME_CODES = [
+  "mixed_soundtrack",
+  "partial_audio_resolution",
+  "intentional_narration_only",
+  "no_audio_plan",
+  "unresolved_requested_audio",
+  "timeline_or_processing_omitted",
+  "mixing_failure_fallback",
+] as const satisfies readonly AudioOutcomeCode[];
+
 export function isValidAudioAssetType(v: unknown): v is AudioAssetType {
   return typeof v === "string" && (AUDIO_ASSET_TYPES as readonly string[]).includes(v);
 }
@@ -100,6 +135,22 @@ export function isValidDurationMode(v: unknown): v is DurationMode {
 
 export function isValidResolutionStatus(v: unknown): v is ResolutionStatus {
   return typeof v === "string" && (RESOLUTION_STATUSES as readonly string[]).includes(v);
+}
+
+export function isValidAudioMusicDecision(v: unknown): v is AudioMusicDecision {
+  return typeof v === "string" && (AUDIO_MUSIC_DECISIONS as readonly string[]).includes(v);
+}
+
+export function isValidAudioSoundDesignDecision(v: unknown): v is AudioSoundDesignDecision {
+  return typeof v === "string" && (AUDIO_SOUND_DESIGN_DECISIONS as readonly string[]).includes(v);
+}
+
+export function isValidAudioPlanOutcome(v: unknown): v is AudioPlanOutcome {
+  return typeof v === "string" && (AUDIO_PLAN_OUTCOMES as readonly string[]).includes(v);
+}
+
+export function isValidAudioOutcomeCode(v: unknown): v is AudioOutcomeCode {
+  return typeof v === "string" && (AUDIO_OUTCOME_CODES as readonly string[]).includes(v);
 }
 
 // ============================================================================
@@ -283,6 +334,576 @@ export function getMixStatusDisplay(status: AudioMixStatus | string): {
         isFallback: false,
         isMixed: false,
       };
+  }
+}
+
+export function getMusicDecisionDisplay(
+  decision?: AudioMusicDecision | string | null
+): {
+  label: string;
+  description: string;
+  badgeClass: string;
+} | null {
+  if (!decision) return null;
+  switch (decision) {
+    case "use_video_bible_music":
+      return {
+        label: "Use Video Bible Music",
+        description: "Background music cue(s) promoted from Video Bible musical direction.",
+        badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
+      };
+    case "custom_music":
+      return {
+        label: "Custom Music",
+        description: "Custom music intention(s) authored specifically for this storyboard.",
+        badgeClass: "bg-violet-50 text-violet-700 border-violet-200",
+      };
+    case "omit_music":
+      return {
+        label: "Omit Music",
+        description: "Music explicitly omitted for this storyboard (Video Bible music suppressed).",
+        badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
+      };
+    default:
+      return null;
+  }
+}
+
+export function getSoundDesignDecisionDisplay(
+  decision?: AudioSoundDesignDecision | string | null
+): {
+  label: string;
+  description: string;
+  badgeClass: string;
+} | null {
+  if (!decision) return null;
+  switch (decision) {
+    case "planned_cues":
+      return {
+        label: "Planned Sound Cues",
+        description: "Includes targeted ambience, SFX, and/or music layers.",
+        badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      };
+    case "music_only":
+      return {
+        label: "Music-Only Soundtrack",
+        description: "Background music only; environmental ambience and spot SFX omitted.",
+        badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
+      };
+    case "intentional_silence":
+      return {
+        label: "Intentional Narration-Only Silence",
+        description: "Intentionally narration-only with zero music, ambience, or SFX.",
+        badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
+      };
+    default:
+      return null;
+  }
+}
+
+export type StoryboardAudioPlanStateKind =
+  | "stale_direction"
+  | "missing_plan"
+  | "degraded_fallback"
+  | "intentional_narration_only"
+  | "music_only"
+  | "unresolved_requested"
+  | "planned_with_unresolved"
+  | "planned"
+  | "empty_unclassified";
+
+export interface StoryboardAudioPlanDiagnostics {
+  stateKind: StoryboardAudioPlanStateKind;
+  headline: string;
+  explanation: string;
+  badgeLabel: string;
+  badgeClass: string;
+  panelClass: string;
+  hasDegradedFallback: boolean;
+  fallbackReason: string | null;
+  isIntentionalSilence: boolean;
+  isMissingPlan: boolean;
+  isMusicOnly: boolean;
+  isExplicitMusicOmitted: boolean;
+  musicDecision: AudioMusicDecision | null;
+  soundDesignDecision: AudioSoundDesignDecision | null;
+  rawOutcome: AudioPlanOutcome | null;
+  plannedCount: number;
+  resolvedCount: number;
+  unresolvedCount: number;
+  omittedSilenceCount: number;
+}
+
+export function resolveStoryboardAudioPlanDiagnostics(params: {
+  meta?: StoryboardMeta | Record<string, unknown> | null;
+  audioIntentions: AudioIntention[];
+  resolvedAudioPlan?: ResolvedAudioPlan | null;
+  isAudioDirectionStale?: boolean;
+}): StoryboardAudioPlanDiagnostics {
+  const { meta, audioIntentions, resolvedAudioPlan, isAudioDirectionStale = false } = params;
+  const m = (meta ?? {}) as Record<string, unknown>;
+
+  const rawOutcome = isValidAudioPlanOutcome(m.audio_plan_outcome) ? m.audio_plan_outcome : null;
+  const musicDecision = isValidAudioMusicDecision(m.audio_plan_music_decision)
+    ? m.audio_plan_music_decision
+    : null;
+  const soundDesignDecision = isValidAudioSoundDesignDecision(m.audio_plan_sound_design_decision)
+    ? m.audio_plan_sound_design_decision
+    : null;
+  const fallbackReason =
+    typeof m.audio_plan_fallback_reason === "string" && m.audio_plan_fallback_reason.trim()
+      ? m.audio_plan_fallback_reason.trim()
+      : null;
+
+  const items = resolvedAudioPlan?.items ?? [];
+  const plannedCount = Math.max(audioIntentions.length, items.length);
+  const resolvedCount = items.filter((it) => it.status === "resolved").length;
+  const unresolvedCount = items.filter((it) => it.status.startsWith("unresolved_")).length;
+  const omittedSilenceCount = items.filter((it) => it.status === "omitted_silence").length;
+
+  const hasDegradedFallback = rawOutcome === "degraded_fallback";
+  const allItemsSilence = items.length > 0 && omittedSilenceCount === items.length;
+  const isIntentionalSilence =
+    !isAudioDirectionStale &&
+    !hasDegradedFallback &&
+    unresolvedCount === 0 &&
+    resolvedCount === 0 &&
+    (Boolean(resolvedAudioPlan?.intentional_silence) ||
+      allItemsSilence ||
+      (rawOutcome === "intentional_silence" && audioIntentions.length === 0));
+
+  const isExplicitMusicOmitted = musicDecision === "omit_music";
+  const isMusicOnly =
+    !isAudioDirectionStale &&
+    !isIntentionalSilence &&
+    (rawOutcome === "music_only" || soundDesignDecision === "music_only");
+  const isMissingPlan = !isAudioDirectionStale && !resolvedAudioPlan;
+
+  if (isAudioDirectionStale) {
+    return {
+      stateKind: "stale_direction",
+      headline: "Video Bible Audio Direction Changed — Audio Plan Outdated",
+      explanation:
+        "Existing scenes, images, motion, and voiceover are preserved, but previous audio intentions are stale until regenerated.",
+      badgeLabel: "Stale Audio Direction",
+      badgeClass: "bg-amber-100 text-amber-900 border-amber-300",
+      panelClass: "border-amber-300 bg-amber-50/70 text-amber-950",
+      hasDegradedFallback,
+      fallbackReason,
+      isIntentionalSilence: false,
+      isMissingPlan: false,
+      isMusicOnly: false,
+      isExplicitMusicOmitted,
+      musicDecision,
+      soundDesignDecision,
+      rawOutcome,
+      plannedCount,
+      resolvedCount: 0,
+      unresolvedCount: 0,
+      omittedSilenceCount: 0,
+    };
+  }
+
+  if (hasDegradedFallback) {
+    return {
+      stateKind: "degraded_fallback",
+      headline: "Degraded Audio Planning Fallback Active",
+      explanation:
+        resolvedCount > 0
+          ? "Automatic storyboard audio planning fell back after an AI planning error and promoted fallback music cues. Visual storyboard scenes, beats, and motion remain valid."
+          : "Automatic storyboard audio planning fell back after an AI planning error, leaving this video without full custom sound design.",
+      badgeLabel: "Degraded Planning Fallback",
+      badgeClass: "bg-rose-100 text-rose-900 border-rose-300",
+      panelClass: "border-rose-300 bg-rose-50/80 text-rose-950",
+      hasDegradedFallback: true,
+      fallbackReason,
+      isIntentionalSilence: false,
+      isMissingPlan,
+      isMusicOnly: false,
+      isExplicitMusicOmitted,
+      musicDecision,
+      soundDesignDecision,
+      rawOutcome,
+      plannedCount,
+      resolvedCount,
+      unresolvedCount,
+      omittedSilenceCount,
+    };
+  }
+
+  if (isMissingPlan) {
+    return {
+      stateKind: "missing_plan",
+      headline: "Missing Audio Plan",
+      explanation:
+        audioIntentions.length > 0
+          ? "Audio intentions exist, but no server-resolved audio plan has been persisted yet."
+          : "No resolved audio plan is attached to this storyboard yet. This is distinct from intentional silence.",
+      badgeLabel: "No Audio Plan",
+      badgeClass: "bg-slate-100 text-slate-800 border-slate-300",
+      panelClass: "border-slate-300 bg-slate-50 text-slate-900",
+      hasDegradedFallback: false,
+      fallbackReason,
+      isIntentionalSilence: false,
+      isMissingPlan: true,
+      isMusicOnly: false,
+      isExplicitMusicOmitted,
+      musicDecision,
+      soundDesignDecision,
+      rawOutcome,
+      plannedCount,
+      resolvedCount: 0,
+      unresolvedCount: 0,
+      omittedSilenceCount: 0,
+    };
+  }
+
+  if (isIntentionalSilence) {
+    return {
+      stateKind: "intentional_narration_only",
+      headline: "Intentional Narration-Only Audio Plan",
+      explanation:
+        "The audio plan explicitly chooses narration-only delivery with zero background music, ambience, or SFX.",
+      badgeLabel: "Intentional Narration-Only",
+      badgeClass: "bg-indigo-100 text-indigo-800 border-indigo-300",
+      panelClass: "border-indigo-200 bg-indigo-50/60 text-indigo-950",
+      hasDegradedFallback: false,
+      fallbackReason,
+      isIntentionalSilence: true,
+      isMissingPlan: false,
+      isMusicOnly: false,
+      isExplicitMusicOmitted,
+      musicDecision,
+      soundDesignDecision,
+      rawOutcome,
+      plannedCount,
+      resolvedCount: 0,
+      unresolvedCount: 0,
+      omittedSilenceCount,
+    };
+  }
+
+  if (unresolvedCount > 0 && resolvedCount === 0) {
+    return {
+      stateKind: "unresolved_requested",
+      headline: "Requested Recordings Could Not Be Resolved",
+      explanation: `${unresolvedCount} audio intention(s) were planned, but none matched an eligible local recording. Unless changed or resolved, rendering will produce narration only.`,
+      badgeLabel: "All Requested Unresolved",
+      badgeClass: "bg-amber-100 text-amber-900 border-amber-300",
+      panelClass: "border-amber-300 bg-amber-50/80 text-amber-950",
+      hasDegradedFallback: false,
+      fallbackReason,
+      isIntentionalSilence: false,
+      isMissingPlan: false,
+      isMusicOnly: false,
+      isExplicitMusicOmitted,
+      musicDecision,
+      soundDesignDecision,
+      rawOutcome,
+      plannedCount,
+      resolvedCount,
+      unresolvedCount,
+      omittedSilenceCount,
+    };
+  }
+
+  if (isMusicOnly) {
+    return {
+      stateKind: "music_only",
+      headline:
+        unresolvedCount > 0
+          ? "Music-Only Creative Decision (Unresolved Music Cue)"
+          : "Music-Only Creative Decision",
+      explanation:
+        unresolvedCount > 0
+          ? "Audio planning selected a music-only approach without ambience or SFX, though a requested music cue could not be resolved locally."
+          : "Audio planning intentionally chose background music only without environmental ambience or spot SFX.",
+      badgeLabel: "Music-Only Decision",
+      badgeClass: "bg-blue-100 text-blue-800 border-blue-300",
+      panelClass:
+        unresolvedCount > 0
+          ? "border-amber-300 bg-amber-50/70 text-amber-950"
+          : "border-blue-200 bg-blue-50/60 text-blue-950",
+      hasDegradedFallback: false,
+      fallbackReason,
+      isIntentionalSilence: false,
+      isMissingPlan: false,
+      isMusicOnly: true,
+      isExplicitMusicOmitted,
+      musicDecision,
+      soundDesignDecision,
+      rawOutcome,
+      plannedCount,
+      resolvedCount,
+      unresolvedCount,
+      omittedSilenceCount,
+    };
+  }
+
+  if (resolvedCount > 0 && unresolvedCount > 0) {
+    return {
+      stateKind: "planned_with_unresolved",
+      headline: "Soundtrack Partially Resolved",
+      explanation: `${resolvedCount} intention(s) matched eligible local recordings while ${unresolvedCount} could not be resolved and will be omitted unless updated.`,
+      badgeLabel: "Partially Resolved",
+      badgeClass: "bg-amber-100 text-amber-900 border-amber-300",
+      panelClass: "border-amber-200 bg-amber-50/60 text-amber-950",
+      hasDegradedFallback: false,
+      fallbackReason,
+      isIntentionalSilence: false,
+      isMissingPlan: false,
+      isMusicOnly: false,
+      isExplicitMusicOmitted,
+      musicDecision,
+      soundDesignDecision,
+      rawOutcome,
+      plannedCount,
+      resolvedCount,
+      unresolvedCount,
+      omittedSilenceCount,
+    };
+  }
+
+  if (resolvedCount > 0) {
+    return {
+      stateKind: "planned",
+      headline: "Soundtrack Planned & Resolved",
+      explanation: `All ${resolvedCount} non-silent audio intention(s) resolved to eligible local recordings.`,
+      badgeLabel: "Planned Soundtrack",
+      badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+      panelClass: "border-emerald-200 bg-emerald-50/50 text-emerald-950",
+      hasDegradedFallback: false,
+      fallbackReason,
+      isIntentionalSilence: false,
+      isMissingPlan: false,
+      isMusicOnly: false,
+      isExplicitMusicOmitted,
+      musicDecision,
+      soundDesignDecision,
+      rawOutcome,
+      plannedCount,
+      resolvedCount,
+      unresolvedCount,
+      omittedSilenceCount,
+    };
+  }
+
+  return {
+    stateKind: "empty_unclassified",
+    headline: "Empty Audio Plan (Narration Only)",
+    explanation:
+      "The resolved audio plan has 0 active items and is not marked as intentional silence. Generate or edit audio intentions to add sound layers.",
+    badgeLabel: "Empty Audio Plan",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
+    panelClass: "border-slate-200 bg-slate-50/70 text-slate-800",
+    hasDegradedFallback: false,
+    fallbackReason,
+    isIntentionalSilence: false,
+    isMissingPlan: false,
+    isMusicOnly: false,
+    isExplicitMusicOmitted,
+    musicDecision,
+    soundDesignDecision,
+    rawOutcome,
+    plannedCount,
+    resolvedCount: 0,
+    unresolvedCount: 0,
+    omittedSilenceCount,
+  };
+}
+
+export interface AudioOutcomeDisplay {
+  code: AudioOutcomeCode | null;
+  label: string;
+  severity: "success" | "warning" | "error" | "info";
+  badgeClass: string;
+  bannerClass: string;
+  missingRequestedSoundtrack: boolean;
+  isMixingFailure: boolean;
+  isIntentionalSilence: boolean;
+  summary: string;
+}
+
+export function getAudioOutcomeDisplay(params: {
+  audioMix?: AudioMixTelemetry | null;
+  timeline?: ExecutedAudioTimeline | null;
+}): AudioOutcomeDisplay | null {
+  const { audioMix, timeline } = params;
+  if (!audioMix && !timeline) return null;
+
+  const rawCode = audioMix?.outcome_code ?? timeline?.outcome_code ?? null;
+  const code: AudioOutcomeCode | null = isValidAudioOutcomeCode(rawCode) ? rawCode : null;
+  const backendSummary =
+    (typeof audioMix?.outcome_summary === "string" && audioMix.outcome_summary.trim()) ||
+    (typeof timeline?.outcome_summary === "string" && timeline.outcome_summary.trim()) ||
+    null;
+
+  switch (code) {
+    case "mixed_soundtrack":
+      return {
+        code,
+        label: "Complete Soundtrack Mixed",
+        severity: "success",
+        badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        bannerClass: "bg-emerald-50/70 border-emerald-200 text-emerald-950",
+        missingRequestedSoundtrack: false,
+        isMixingFailure: false,
+        isIntentionalSilence: false,
+        summary: backendSummary || "All planned non-silent audio intentions resolved and mixed.",
+      };
+
+    case "partial_audio_resolution":
+      return {
+        code,
+        label: "Partial Soundtrack Mixed",
+        severity: "warning",
+        badgeClass: "bg-amber-50 text-amber-800 border-amber-300",
+        bannerClass: "bg-amber-50/80 border-amber-300 text-amber-950",
+        missingRequestedSoundtrack: true,
+        isMixingFailure: false,
+        isIntentionalSilence: false,
+        summary:
+          backendSummary ||
+          "Some planned audio cues resolved and mixed, while others could not resolve or were omitted.",
+      };
+
+    case "intentional_narration_only":
+      return {
+        code,
+        label: "Intentional Narration-Only",
+        severity: "info",
+        badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
+        bannerClass: "bg-indigo-50/70 border-indigo-200 text-indigo-950",
+        missingRequestedSoundtrack: false,
+        isMixingFailure: false,
+        isIntentionalSilence: true,
+        summary:
+          backendSummary ||
+          "Intentional narration-only soundtrack (no optional music, ambience, or SFX intended).",
+      };
+
+    case "no_audio_plan":
+      return {
+        code,
+        label: "No Audio Plan",
+        severity: "info",
+        badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
+        bannerClass: "bg-slate-50 border-slate-300 text-slate-800",
+        missingRequestedSoundtrack: false,
+        isMixingFailure: false,
+        isIntentionalSilence: false,
+        summary:
+          backendSummary ||
+          "No audio intentions or resolved audio plan were provided; rendered narration-only.",
+      };
+
+    case "unresolved_requested_audio":
+      return {
+        code,
+        label: "Requested Audio Unresolved (Narration-Only Video)",
+        severity: "warning",
+        badgeClass: "bg-amber-100 text-amber-900 border-amber-300",
+        bannerClass: "bg-amber-50 border-amber-300 text-amber-950",
+        missingRequestedSoundtrack: true,
+        isMixingFailure: false,
+        isIntentionalSilence: false,
+        summary:
+          backendSummary ||
+          "Audio intentions were requested, but none resolved to eligible local recordings. Completed video contains narration only.",
+      };
+
+    case "timeline_or_processing_omitted":
+      return {
+        code,
+        label: "Cues Omitted in Timeline / Processing (Narration-Only)",
+        severity: "warning",
+        badgeClass: "bg-amber-100 text-amber-900 border-amber-300",
+        bannerClass: "bg-amber-50 border-amber-300 text-amber-950",
+        missingRequestedSoundtrack: true,
+        isMixingFailure: false,
+        isIntentionalSilence: false,
+        summary:
+          backendSummary ||
+          "Requested audio resolved locally, but all placements were omitted by timeline anchor or processing safety checks (not an FFmpeg mixing crash).",
+      };
+
+    case "mixing_failure_fallback":
+      return {
+        code,
+        label: "FFmpeg Mixing Failure Fallback (Narration Only)",
+        severity: "error",
+        badgeClass: "bg-rose-100 text-rose-900 border-rose-300",
+        bannerClass: "bg-rose-50 border-rose-300 text-rose-950",
+        missingRequestedSoundtrack: true,
+        isMixingFailure: true,
+        isIntentionalSilence: false,
+        summary:
+          backendSummary ||
+          audioMix?.fallback_reason ||
+          timeline?.fallback_reason ||
+          "Optional soundtrack mixing failed in FFmpeg and fell back to untouched narration.",
+      };
+
+    default: {
+      // Graceful handling for older pre-3G render payloads that lack outcome_code
+      const fallbackUsed = Boolean(audioMix?.fallback_used || timeline?.fallback_used);
+      const status = audioMix?.status ?? timeline?.status;
+      if (fallbackUsed || status === "fallback_narration_only") {
+        return {
+          code: null,
+          label: "FFmpeg Mixing Failure Fallback (Narration Only)",
+          severity: "error",
+          badgeClass: "bg-rose-100 text-rose-900 border-rose-300",
+          bannerClass: "bg-rose-50 border-rose-300 text-rose-950",
+          missingRequestedSoundtrack: true,
+          isMixingFailure: true,
+          isIntentionalSilence: false,
+          summary:
+            backendSummary ||
+            audioMix?.fallback_reason ||
+            "Optional soundtrack mixing failed and fell back to untouched narration.",
+        };
+      }
+      if (status === "intentionally_silent") {
+        return {
+          code: null,
+          label: "Intentional Narration-Only",
+          severity: "info",
+          badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
+          bannerClass: "bg-indigo-50/70 border-indigo-200 text-indigo-950",
+          missingRequestedSoundtrack: false,
+          isMixingFailure: false,
+          isIntentionalSilence: true,
+          summary:
+            backendSummary ||
+            "Intentional narration-only soundtrack (no optional music, ambience, or SFX intended).",
+        };
+      }
+      if (status === "mixed") {
+        return {
+          code: null,
+          label: "Multi-Bus Soundtrack Mixed",
+          severity: "success",
+          badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+          bannerClass: "bg-emerald-50/70 border-emerald-200 text-emerald-950",
+          missingRequestedSoundtrack: false,
+          isMixingFailure: false,
+          isIntentionalSilence: false,
+          summary: backendSummary || "Multi-bus soundtrack mixed.",
+        };
+      }
+      return {
+        code: null,
+        label: "Narration Only",
+        severity: "info",
+        badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
+        bannerClass: "bg-slate-50 border-slate-300 text-slate-800",
+        missingRequestedSoundtrack: false,
+        isMixingFailure: false,
+        isIntentionalSilence: false,
+        summary: backendSummary || "Rendered with narration only.",
+      };
+    }
   }
 }
 
@@ -798,7 +1419,11 @@ export function parseAndValidateStoryboardAudio(
         });
 
         if (itemsValid) {
-          resolvedAudioPlan = rawPlan as ResolvedAudioPlan;
+          resolvedAudioPlan = {
+            ...(rawPlan as ResolvedAudioPlan),
+            intentional_silence:
+              typeof p.intentional_silence === "boolean" ? p.intentional_silence : false,
+          };
         }
       }
     }

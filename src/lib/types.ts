@@ -554,6 +554,20 @@ export interface StoryboardMeta {
   audio_direction_hash?: string;
   storyboard_visual_context_hash?: string;
   audio_plan_identity_hash?: string;
+  // Per-stage Visual Storyboard telemetry
+  visual_storyboard_prompt_version?: string;
+  visual_storyboard_provider?: string;
+  visual_storyboard_model?: string;
+  visual_storyboard_attempts?: number;
+  visual_storyboard_input_tokens?: number;
+  visual_storyboard_output_tokens?: number;
+  visual_storyboard_reasoning_tokens?: number | null;
+  visual_storyboard_latency_seconds?: number;
+  // Canonical Dedicated AI Audio Planning decisions & telemetry
+  audio_plan_outcome?: AudioPlanOutcome;
+  audio_plan_music_decision?: AudioMusicDecision;
+  audio_plan_sound_design_decision?: AudioSoundDesignDecision;
+  audio_plan_fallback_reason?: string | null;
   audio_plan_prompt_version?: string;
   audio_plan_provider?: string;
   audio_plan_model?: string;
@@ -1094,6 +1108,22 @@ export type LoopStrategy = "none" | "crossfade_loop" | "shorter_playback";
 export type SourceRegionKind = "full_asset" | "verified_region" | "continuous_excerpt";
 export type RegionVerificationStatus = "verified" | "technical_candidate" | "unverified";
 
+export type AudioMusicDecision =
+  | "use_video_bible_music"
+  | "custom_music"
+  | "omit_music";
+
+export type AudioSoundDesignDecision =
+  | "planned_cues"
+  | "music_only"
+  | "intentional_silence";
+
+export type AudioPlanOutcome =
+  | "planned"
+  | "intentional_silence"
+  | "music_only"
+  | "degraded_fallback";
+
 export interface MusicCueDirection {
   section: string;
   description: string;
@@ -1305,6 +1335,7 @@ export interface ResolvedAudioPlan {
   schema_version: number;
   resolution_mode: "local_only" | "local_first_no_provider" | string;
   auto_discovery_enabled: boolean;
+  intentional_silence?: boolean;
   resolved_at: string;
   context_constraints: string[];
   items: ResolvedAudioItem[];
@@ -1316,6 +1347,15 @@ export type AudioMixStatus =
   | "narration_only"
   | "intentionally_silent"
   | "fallback_narration_only";
+
+export type AudioOutcomeCode =
+  | "mixed_soundtrack"
+  | "partial_audio_resolution"
+  | "intentional_narration_only"
+  | "no_audio_plan"
+  | "unresolved_requested_audio"
+  | "timeline_or_processing_omitted"
+  | "mixing_failure_fallback";
 
 export type AudioLevelMetricKind =
   | "processed_lufs"
@@ -1429,6 +1469,8 @@ export interface ExecutedAudioPlacement {
 export interface ExecutedAudioTimeline {
   schema_version: number;
   status: AudioMixStatus;
+  outcome_code?: AudioOutcomeCode | null;
+  outcome_summary?: string | null;
   narration_duration_seconds: number;
   output_video_duration_seconds: number;
   planned_count: number;
@@ -1444,6 +1486,8 @@ export interface ExecutedAudioTimeline {
 export interface AudioMixTelemetry {
   schema_version?: number;
   status: AudioMixStatus;
+  outcome_code?: AudioOutcomeCode | null;
+  outcome_summary?: string | null;
   narration_duration_seconds?: number;
   output_video_duration_seconds?: number;
   output_total_samples?: number;

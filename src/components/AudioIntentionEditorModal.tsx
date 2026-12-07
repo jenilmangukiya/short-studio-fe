@@ -752,6 +752,11 @@ export function AudioIntentionEditorModal({
                     </option>
                   ))}
                 </select>
+                {draft.playback.behavior === "silence" && (
+                  <p className="text-[10px] text-indigo-700 mt-1">
+                    Intentional silence omits adding a cue for this moment; it does not mute overlapping continuous music or ambience layers.
+                  </p>
+                )}
               </div>
 
               <div>
