@@ -78,6 +78,26 @@ export interface JobOut {
   finished_at: string | null;
   worker_id: string | null;
   error: string | null;
+  attempt_state?: string | null;
+  current_operation?: string | null;
+  attempt_started_at?: string | null;
+  operation_started_at?: string | null;
+  attempt_elapsed_seconds?: number | null;
+  operation_elapsed_seconds?: number | null;
+  remaining_deadline_seconds?: number | null;
+  progress_current?: number | null;
+  progress_total?: number | null;
+  progress_label?: string | null;
+  last_progress_at?: string | null;
+  last_heartbeat_at?: string | null;
+  lease_expires_at?: string | null;
+  heartbeat_age_seconds?: number | null;
+  heartbeat_fresh?: boolean;
+  retry_scheduled_at?: string | null;
+  failure_code?: string | null;
+  previous_failure_code?: string | null;
+  attempt_error?: string | null;
+  previous_attempt_error?: string | null;
 }
 
 export type StepOut = components["schemas"]["StepOut"] & {
@@ -97,8 +117,7 @@ export interface StepRevision {
 }
 
 export const PIPELINE_STEP_NAMES = [
-  "creative_direction",
-  "script",
+  "creative",
   "video_bible",
   "storyboard",
   "images",
@@ -107,7 +126,27 @@ export const PIPELINE_STEP_NAMES = [
   "subtitles",
 ] as const;
 
-export type PipelineStepName = (typeof PIPELINE_STEP_NAMES)[number];
+export const LEGACY_CREATIVE_STEP_NAMES = ["creative_direction", "script"] as const;
+export const ALL_PIPELINE_STEP_NAMES = [
+  ...PIPELINE_STEP_NAMES,
+  ...LEGACY_CREATIVE_STEP_NAMES,
+] as const;
+
+export type PipelineStepName = (typeof ALL_PIPELINE_STEP_NAMES)[number];
+
+export function isPipelineStepName(value: string | null | undefined): value is PipelineStepName {
+  return Boolean(value && (ALL_PIPELINE_STEP_NAMES as readonly string[]).includes(value));
+}
+
+export function isLegacyCreativeStepName(stepName: string): boolean {
+  return (LEGACY_CREATIVE_STEP_NAMES as readonly string[]).includes(stepName.toLowerCase());
+}
+
+export function getPipelineStepLabel(stepName: string): string {
+  if (stepName === "creative") return "Creative";
+  if (stepName === "creative_direction") return "Creative Direction";
+  return stepName.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
+}
 
 export const DEFAULT_SUBTITLE_STYLE_ID = "clean_cinematic" as const;
 
@@ -988,6 +1027,34 @@ export interface CreativeDirectionStepOutput {
   creative_direction?: CreativeDirectionOutput;
   warnings?: string[];
   meta?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface CreativeGenerationMeta {
+  generation_id?: string;
+  provider?: string;
+  model?: string;
+  reasoning_effort?: string | null;
+  prompt_version?: string;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  latency_seconds?: number;
+  attempts?: number;
+  duration_mode?: VideoDurationMode;
+  target_duration_seconds?: number | null;
+  estimated_duration_seconds?: number;
+  resolved_duration_seconds?: number;
+  voice_speed?: number;
+  validation_status?: string;
+  [key: string]: unknown;
+}
+
+export interface CreativePackageOutput {
+  script: ScriptContent;
+  creative_direction: CreativeDirectionOutput;
+  warnings?: string[];
+  meta?: CreativeGenerationMeta;
   [key: string]: unknown;
 }
 

@@ -4,10 +4,11 @@
 
 Shorts Studio Frontend is a Next.js 16 (React 19) + Tailwind CSS web application providing an automated studio interface for vertical short-form video creation (YouTube Shorts, Instagram Reels, TikTok).
 
-The frontend interfaces with the Shorts Studio FastAPI backend through a deterministic 6-step pipeline:
+New videos use the backend seven-stage pipeline:
 ```
-creative_direction → script → storyboard → images → voiceover → render → subtitles
+creative → video_bible → storyboard → images → voiceover → render → subtitles
 ```
+Persisted legacy videos may still contain separate `creative_direction` and `script` steps. They remain readable; the frontend must not independently mutate either legacy step.
 
 ---
 
@@ -18,7 +19,7 @@ creative_direction → script → storyboard → images → voiceover → render
 The Create Video modal supports two storytelling duration modes:
 
 - **Automatic Mode (Default)**:
-  - AI determines the optimal storytelling duration (30s – 180s) based on topic depth, information revelation strategy, and scene density.
+  - The unified Creative stage resolves duration from the completed narration (30s–180s).
   - Submits payload: `{ duration_mode: "auto", target_duration: null }`.
 - **Custom Target Duration Mode**:
   - Allows creators to select approximate duration targets within `[30, 180]` seconds.
@@ -32,49 +33,22 @@ The Create Video modal supports two storytelling duration modes:
   - Reset logic clears form state cleanly on modal close and successful creation.
   - Mandatory visual style selection (`visual_style_id`) is strictly preserved.
 
-### 2. Creative Direction Review UI (`src/components/CreativeDirectionOutputView.tsx`)
+### 2. Unified Creative Review (`src/components/CreativeReviewPanel.tsx`)
 
-Displays the authoritative storytelling plan and duration strategy generated in Creative Direction:
+New videos show one Creative stage and one package containing `script`, `creative_direction`, `warnings`, and generation `meta`. The generated title, hook, and complete narration are the primary review content. Creative direction, production guidance, and generation metadata remain accessible in expandable sections. Script edits send the updated Script and its matching Creative Direction together through the package-aware endpoint. Regeneration sends the optional revision instruction to the unified service and then enqueues the reset Creative stage once.
 
-- **Storytelling Archetype**:
-  - Displays formatted badge (`getFormatArchetypeLabel`) for canonical archetypes (e.g. Experiential History, Mystery Investigation, Character Journey, Everyday Curiosity, Scientific Discovery, Cause and Effect, Direct Explanation, Explainer / Myth Bust, Narrative Story).
-- **Adaptive Duration Strategy Card**:
-  - Displays resolved storytelling target duration (`resolved_target_duration` or `recommended_duration_seconds`).
-  - Displays duration rationale (`duration_rationale`) explaining the storytelling budget.
-  - Displays requested mode/target context (`durationMode`, `requestedDuration`).
-  - If output is stale, marks the section with a prominent `Stale / Pending Rerun` warning badge.
-- **Storytelling Narrative Plan**:
-  - Vantage Point / Perspective (`narrative_perspective`).
-  - Information Revelation Strategy (`information_revelation_strategy`).
-  - Opening Situation / Cold Open Hook (`opening_situation` or `opening_approach`).
-  - **Ordered Narrative Stages**:
-    - Stage name and sequence index.
-    - Narrative pacing badge (e.g. `pacing: "deliberate"`).
-    - Storytelling focus allocation pill (`~X% narrative share`), clearly labeled as pacing guidance rather than rendered timestamps.
-    - Narrative action description (`description`).
-    - Stage goal (`stage_goal` / `story_beat_goal`).
-    - Emotional or intellectual targets (`emotional_target` / `intellectual_target`).
-  - Audience Takeaway (`audience_takeaway`) and Resolution Payoff (`resolution_payoff`).
-- **Phase 1A–1C Protections Preserved**:
-  - Protagonist configuration and human presence badge.
-  - Frozen visual style snapshot (`visual_style_snapshot`).
-  - Creative constraints list.
-  - Obsolete `visual_genre` remains completely omitted.
+- The existing Script and Creative Direction schemas remain unchanged. `CreativeDirectionOutputView` is embedded for expanded production guidance; `ScriptOutputView` handles narration-first review and editing.
+- One Creative history is fetched via `/steps/creative/history`; each revision preview shows title, hook, and narration, and rollback restores the whole package.
+- Legacy videos continue to render their separate Script and Creative Direction outputs. They can be read and approved when allowed by the backend, but rerun, edit, and rollback controls are disabled for those two legacy stages.
 
 ### 3. Duration Lifecycle Breakdown (`src/app/videos/[id]/page.tsx`)
 
-The video detail page header features a four-tier duration lifecycle indicator:
+The video detail page displays requested duration, resolved target, narration estimate, and actual generated duration:
 
-1. **Requested Duration**: Displays requested configuration (`Auto (AI-determined)` or `${target}s (Manual)`).
-2. **Resolved Storytelling Target**: Displays canonical resolved duration from `creative_direction.resolved_target_duration`.
-   - Only shown when Creative Direction step is `done` and not `stale`.
-   - When CD is running: displays `Resolving...`.
-   - When CD is stale: displays `Pending Rerun` (never presents outdated output as authoritative).
-   - When CD is pending: displays `Awaiting CD` (never invents false defaults).
-3. **Estimated Narration Duration**: Displays estimated script duration from `storyboard.total_seconds` once storyboard generation completes.
-4. **Actual Generated Duration**: Displays exact final duration from `render.duration_seconds` (or fallback `voiceover.total_duration_seconds`) once rendered.
-
----
+1. **Requested Duration**: Displays `Auto (from narration)` or the requested manual target.
+2. **Resolved Target**: Manual mode displays the user's target. Automatic mode displays the resolved Creative package value only while its output is current (done or awaiting approval); stale values are withheld.
+3. **Estimated Narration Duration**: Displays `meta.estimated_duration_seconds` from the current Creative package. Legacy Script metadata is used when available; storyboard timing is not mislabeled as the narration estimate.
+4. **Actual Generated Duration**: Displays `render.duration_seconds` (or fallback `voiceover.total_duration_seconds`).
 
 ## Phase 1D.7: Schema Simplification & Frontend Synchronization
 
@@ -183,8 +157,8 @@ The video detail page header features a four-tier duration lifecycle indicator:
   - Previews in `ImagePreviewModal` load the exact beat image asset using `beatId`.
 
 ### 2. Authoritative Narration Protection
-- **Script Step as Sole Authority**:
-  - Spoken narration is strictly owned by the Script step.
+- **Creative Package as Sole Authority**:
+  - Spoken narration is strictly owned by `creative.script.narration`; the unified Creative package is the canonical source for new videos.
   - Removed narration editing controls, textareas, and save handlers from `VisualBeatCard.tsx` and `StoryboardOutputView.tsx`.
   - Spoken scene narration and beat narration fragments are displayed as read-only context with copy utilities.
   - Visual beat edits (`updateBeatInScene`) modify only visual descriptions, prompts, framing, camera attributes, and visual intents/techniques, preserving authoritative narration fragments verbatim.
@@ -390,7 +364,7 @@ The video detail page header features a four-tier duration lifecycle indicator:
 ### 2. Storyboard Audio Planning & Stage Telemetry (`src/components/StoryboardAudioSection.tsx`, `src/components/StoryboardOutputView.tsx`)
 - Surfaces dedicated canonical planning outcome banners distinguishing planned soundtracks, partial resolution, unresolved requested recordings, music-only creative decisions, intentional narration-only silence, missing audio plans, and degraded planning fallback (displaying `audio_plan_fallback_reason` verbatim alongside **Regenerate AI Audio Plan**).
 - Renders explicit human-readable music (`Use Video Bible Music`, `Custom Music`, `Omit Music`) and sound-design decision badges without altering client PATCH/regenerate payloads (never sending server-owned `resolved_audio_plan` or `meta`).
-- Displays per-stage Visual Storyboard (`visual_storyboard_*`) and Dedicated AI Audio Planning (`audio_plan_*`) telemetry inside `StoryboardOutputView` Details & Metadata while preserving the 8-step UI (zero invented live progress percentages or extra steps).
+  - Displays per-stage Visual Storyboard (`visual_storyboard_*`) and Dedicated AI Audio Planning (`audio_plan_*`) telemetry inside `StoryboardOutputView` Details & Metadata while preserving the canonical seven-stage UI (zero invented live progress percentages or extra steps). Persisted legacy `creative_direction` and `script` remain available as read-only legacy stages.
 
 ### 3. Render Outcome Diagnostics & Honest Silence Representation (`src/components/RenderAudioSummary.tsx`, `src/components/ExecutedAudioTimelineView.tsx`, `src/components/AudioIntentionEditorModal.tsx`)
 - Integrates all 7 `AudioOutcomeCode` states (`mixed_soundtrack`, `partial_audio_resolution`, `intentional_narration_only`, `no_audio_plan`, `unresolved_requested_audio`, `timeline_or_processing_omitted`, `mixing_failure_fallback`) using backend `outcome_summary` and alerting clearly when a rendered video omits requested soundtrack layers.
@@ -400,11 +374,8 @@ The video detail page header features a four-tier duration lifecycle indicator:
 
 ## Testing & Quality Assurance
 
-- **Test Suite**: 294 tests passing across 21 test suites (`npm test`).
-  - Phase 3G.1D canonical planning outcomes, all 7 render `outcome_code` states, honest silence semantics, music omission labels, and editing/stale guardrails in `tests/phase-3g1d-audio-diagnostics.test.ts` (8 tests).
-  - Phase 3F.2 audio library, preview controller, AI audio plan regeneration, executed timeline, AAC overshoot, and UI guardrails in `tests/phase-3f2-audio-integration.test.ts` (9 tests).
-  - Phase 3F audio contracts, validation, regeneration API, cache invalidation, and legacy cleanup tests in `tests/phase-3f-audio-contract.test.ts` (11 tests).
-  - Phase 2E & 2E.2 canonical motion contract tests in `tests/phase-2e-motion-contract.test.ts`.
-- **TypeScript**: Strict type check with `npx tsc --noEmit` (0 errors).
-- **ESLint**: Complete lint check with `npm run lint` (0 errors, 0 warnings).
-- **Build**: Verified with `npx next build --webpack` (0 errors across all app routes including `/audio-library`; default `npm run build` with Next 16 Turbopack still hits an upstream `@tailwindcss/turbopack` panic unrelated to application code).
+- `npm test` includes regression coverage for the seven-stage pipeline, unified Creative package editing, automatic/manual duration display, revision snapshots, and read-only legacy Creative Direction/Script output in `tests/unified-creative-review.test.ts`.
+- `GET /videos/{id}/jobs` polling also drives the per-stage worker operation panel in `StepDetailPanel`. It renders readable operation/state labels, client-side elapsed and retry timers, deadline and heartbeat freshness, only backend-reported count progress, classified failures with separate attempt diagnostics, and checkpoint reuse only when a completed Storyboard output reports it. Historical jobs without operation metadata remain readable; polling errors retain the last available data and are labeled stale.
+- Existing test suites continue to cover canonical audio planning outcomes, audio-library contracts, and beat-level motion behavior.
+- TypeScript checks use `npx tsc --noEmit`; lint uses `npm run lint`.
+- Use `npx next build --webpack` for production verification when the default Next.js Turbopack build encounters the known upstream `@tailwindcss/turbopack` panic.

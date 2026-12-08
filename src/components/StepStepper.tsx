@@ -2,6 +2,7 @@
 
 import React, { useRef } from "react";
 import type { StepOut, StepStatus } from "@/lib/types";
+import { getPipelineStepLabel } from "@/lib/types";
 
 interface StepStepperProps {
   steps: StepOut[];
@@ -108,7 +109,7 @@ export function StepStepper({
           >
             <span>&rarr;</span>
             <span>
-              Go to current step (<span className="capitalize">{currentStepName}</span>)
+              Go to current step ({getPipelineStepLabel(currentStepName)})
             </span>
           </button>
         )}
@@ -165,8 +166,8 @@ export function StepStepper({
               </div>
 
               {/* Step Name */}
-              <div className="font-bold text-sm text-slate-900 capitalize truncate mb-2">
-                {step.name}
+              <div className="font-bold text-sm text-slate-900 truncate mb-2">
+                {getPipelineStepLabel(step.name)}
               </div>
 
               {/* Status Badge with Icon + Text */}

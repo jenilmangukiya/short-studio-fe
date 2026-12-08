@@ -100,6 +100,11 @@ export function RerunModal({
                 Describe visual changes only (for example: make scene 3 a close-up). To change the words, rerun or edit the script step instead.
               </p>
             )}
+            {stepName.toLowerCase() === "creative" && (
+              <p className="mt-1.5 text-xs text-slate-500">
+                This regenerates the narration and matching creative guidance together. The instruction is optional.
+              </p>
+            )}
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">

@@ -12,6 +12,9 @@ import type {
   VideoBibleOutput,
   VoiceoverItem,
 } from "@/lib/types";
+import { getPipelineStepLabel, isLegacyCreativeStepName } from "@/lib/types";
+import { getNarrationFromSteps } from "@/lib/creative-ui";
+import { CreativeReviewPanel } from "./CreativeReviewPanel";
 import { ScriptOutputView } from "./ScriptOutputView";
 import { CreativeDirectionOutputView } from "./CreativeDirectionOutputView";
 import { VideoBibleOutputView } from "./VideoBibleOutputView";
@@ -22,6 +25,7 @@ import { RenderOutputView } from "./RenderOutputView";
 import { SubtitlesOutputView } from "./SubtitlesOutputView";
 import { AudioRegenerationControls } from "./AudioRegenerationControls";
 import { CollapsibleJson } from "./CollapsibleJson";
+import { JobOperationDetails } from "./JobOperationDetails";
 import { RerunModal } from "./RerunModal";
 import { StepHistoryModal } from "./StepHistoryModal";
 import { evaluateRenderStaleness, parseAndValidateStoryboard } from "@/lib/storyboard";
@@ -37,6 +41,8 @@ interface StepDetailPanelProps {
   onRollback?: (stepName: string, version: number) => Promise<void>;
   onTriggerStandardRender?: () => Promise<void>;
   jobs?: JobOut[];
+  jobsUpdatedAt?: number;
+  jobsPollingFailed?: boolean;
   videoId: string;
   topic?: string;
   visualStyleSnapshot?: Record<string, unknown> | null;
@@ -72,6 +78,8 @@ export function StepDetailPanel({
   onRollback,
   onTriggerStandardRender,
   jobs = [],
+  jobsUpdatedAt,
+  jobsPollingFailed = false,
   videoId,
   topic,
   visualStyleSnapshot,
@@ -100,6 +108,8 @@ export function StepDetailPanel({
 
   const isCreativeDirection = step.name.toLowerCase() === "creative_direction";
   const isScript = step.name.toLowerCase() === "script";
+  const isCreative = step.name.toLowerCase() === "creative";
+  const isLegacyCreative = isLegacyCreativeStepName(step.name);
   const isVideoBible = step.name.toLowerCase() === "video_bible";
   const isStoryboard = step.name.toLowerCase() === "storyboard";
   const isImages = step.name.toLowerCase() === "images";
@@ -107,6 +117,9 @@ export function StepDetailPanel({
   const isRender = step.name.toLowerCase() === "render";
   const isSubtitles =
     step.name.toLowerCase() === "subtitles" || step.name.toLowerCase() === "subtitle";
+  const latestStepJob = jobs.find(
+    (j) => j.step_name?.toLowerCase() === step.name.toLowerCase()
+  );
   const isMock = Boolean(
     step.output &&
       typeof step.output === "object" &&
@@ -146,10 +159,11 @@ export function StepDetailPanel({
 
   // Tick current time while step is running to compute live duration
   useEffect(() => {
-    if (!isRunning || !step.started_at) return;
+    const hasRetryCountdown = latestStepJob?.status === "queued" && Boolean(latestStepJob.retry_scheduled_at);
+    if (!isRunning && !hasRetryCountdown) return;
     const interval = setInterval(() => setCurrentTime(Date.now()), 1000);
     return () => clearInterval(interval);
-  }, [isRunning, step.started_at]);
+  }, [isRunning, step.started_at, latestStepJob?.status, latestStepJob?.retry_scheduled_at]);
 
   const elapsedSeconds =
     isRunning && step.started_at
@@ -192,15 +206,7 @@ export function StepDetailPanel({
     ? (rawStoryboardData?.scenes as StoryboardScene[])
     : undefined;
 
-  const scriptStep = allSteps.find((s) => s.name.toLowerCase() === "script");
-  const rawScriptOutput = scriptStep?.output as Record<string, unknown> | undefined;
-  const rawScriptData = (rawScriptOutput?.script || rawScriptOutput) as Record<string, unknown> | undefined;
-  const scriptNarration =
-    typeof rawScriptData?.narration === "string" ? rawScriptData.narration : "";
-
-  const latestStepJob = jobs.find(
-    (j) => j.step_name?.toLowerCase() === step.name.toLowerCase()
-  );
+  const scriptNarration = getNarrationFromSteps(allSteps);
 
   // Extract images step output if available to enrich storyboard beat thumbnails
   const rawImagesOutput = imagesStep?.output as Record<string, unknown> | undefined;
@@ -280,7 +286,7 @@ export function StepDetailPanel({
           </div>
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="text-lg font-bold text-slate-900 capitalize">{step.name} Step</h2>
+              <h2 className="text-lg font-bold text-slate-900">{getPipelineStepLabel(step.name)} Stage</h2>
               <span
                 className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider border ${getBadgeStyle(
                   step.status
@@ -321,9 +327,11 @@ export function StepDetailPanel({
           <button
             type="button"
             onClick={() => setIsRerunOpen(true)}
-            disabled={isAnyRunning || isPending || isBlockedByImages}
+            disabled={isAnyRunning || isPending || isBlockedByImages || isLegacyCreative}
             title={
-              isBlockedByImages
+              isLegacyCreative
+                ? "Legacy Script and Creative Direction outputs are read-only after cutover."
+                : isBlockedByImages
                 ? `Cannot rerun ${step.name}: Scene images must be generated first.`
                 : undefined
             }
@@ -334,8 +342,23 @@ export function StepDetailPanel({
         </div>
       </div>
 
+      <JobOperationDetails
+        job={latestStepJob}
+        nowMs={currentTime}
+        observedAtMs={jobsUpdatedAt || currentTime}
+        pollingFailed={jobsPollingFailed}
+        outputMeta={isStoryboard ? rawStoryboardMeta as Record<string, unknown> | undefined : undefined}
+      />
+
       {/* Panel Body */}
       <div className="p-5 sm:p-6 space-y-5">
+        {isLegacyCreative && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+            This saved legacy output is available for reading and approval. Its Script and Creative Direction
+            cannot be changed separately.
+          </div>
+        )}
+
         {/* Images Not Ready Alert Banner for Render & Subtitles */}
         {isBlockedByImages && (
           <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 flex items-start gap-3 shadow-2xs">
@@ -514,20 +537,6 @@ export function StepDetailPanel({
           </div>
         )}
 
-        {/* Latest Cancelled / Superseded / Failed Job Notice */}
-        {!isRunning &&
-          latestStepJob &&
-          (latestStepJob.status === "cancelled" || latestStepJob.status === "failed") &&
-          !isFailed && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 flex items-center justify-between gap-2">
-              <span>
-                Latest background job (<span className="font-mono">{latestStepJob.step_name}</span>) ended with status{" "}
-                <strong className="uppercase">{latestStepJob.status}</strong>
-                {latestStepJob.error ? `: ${latestStepJob.error}` : " (superseded or cancelled)."}
-              </span>
-            </div>
-          )}
-
         {/* Stale Step Display */}
         {isStale && (
           <div className="space-y-4">
@@ -570,7 +579,16 @@ export function StepDetailPanel({
                       : "opacity-50 pointer-events-none filter grayscale-30"
                   }
                 >
-                  {isCreativeDirection ? (
+                  {isCreative ? (
+                    <CreativeReviewPanel
+                      output={step.output}
+                      isMock={isMock}
+                      isStale={true}
+                      visualStyleSnapshot={visualStyleSnapshot}
+                      durationMode={durationMode}
+                      requestedDuration={targetDuration}
+                    />
+                  ) : isCreativeDirection ? (
                     <CreativeDirectionOutputView
                       output={step.output}
                       isMock={isMock}
@@ -663,7 +681,29 @@ export function StepDetailPanel({
         {/* Standard Output (when not stale and not pending) */}
         {!isStale && !isPending && step.output && (
           <div>
-            {isCreativeDirection ? (
+            {isCreative ? (
+              <CreativeReviewPanel
+                output={step.output}
+                isMock={isMock}
+                isStale={false}
+                isSaving={isUpdating}
+                visualStyleSnapshot={visualStyleSnapshot}
+                durationMode={durationMode}
+                requestedDuration={targetDuration}
+                onSavePackage={async (updatedPackage) => {
+                  setIsUpdating(true);
+                  try {
+                    await onUpdateContent?.(
+                      step.name,
+                      updatedPackage as unknown as Record<string, unknown>,
+                      "Inline Creative package revision"
+                    );
+                  } finally {
+                    setIsUpdating(false);
+                  }
+                }}
+              />
+            ) : isCreativeDirection ? (
               <CreativeDirectionOutputView
                 output={step.output}
                 isMock={isMock}
@@ -673,18 +713,7 @@ export function StepDetailPanel({
                 requestedDuration={targetDuration}
               />
             ) : isScript ? (
-              <ScriptOutputView
-                output={step.output}
-                isSaving={isUpdating}
-                onSave={async (updated) => {
-                  setIsUpdating(true);
-                  try {
-                    await onUpdateContent?.(step.name, { script: updated }, "Inline script revision");
-                  } finally {
-                    setIsUpdating(false);
-                  }
-                }}
-              />
+              <ScriptOutputView output={step.output} />
             ) : isVideoBible ? (
               <VideoBibleOutputView
                 output={step.output}
@@ -886,6 +915,7 @@ export function StepDetailPanel({
           await onRollback?.(stepName, ver);
         }}
         isImagesReady={isImagesReady}
+        allowRollback={!isLegacyCreative}
       />
     </div>
   );

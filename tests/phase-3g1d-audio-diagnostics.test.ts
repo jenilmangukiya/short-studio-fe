@@ -416,7 +416,7 @@ test("Phase 3G.1D — ExecutedTimeline separates silence cues without mute inter
 // 4. Editing Contracts, Pipeline UI & Protection Guardrails
 // ============================================================================
 
-test("Phase 3G.1D — Editing/regeneration payloads never send server-owned resolved_audio_plan or meta; 8-step UI preserved", () => {
+test("Phase 3G.1D — Editing/regeneration payloads never send server-owned resolved_audio_plan or meta; seven-stage UI preserved", () => {
   const root = process.cwd();
   const read = (rel: string) => fs.readFileSync(path.join(root, rel), "utf-8");
 
@@ -448,8 +448,11 @@ test("Phase 3G.1D — Editing/regeneration payloads never send server-owned reso
   assert.match(timelineView, /timeline-missing-plan-notice/);
   assert.match(timelineView, /timeline-unresolved-empty-notice/);
 
-  // Verify exact 8 step pipeline names preserved (no ninth step invented)
-  assert.equal(PIPELINE_STEP_NAMES.length, 8);
+  // Seven canonical stages, with old creative rows handled as read-only legacy steps.
+  assert.equal(PIPELINE_STEP_NAMES.length, 7);
+  assert.equal((PIPELINE_STEP_NAMES as readonly string[]).includes("creative"), true);
+  assert.equal((PIPELINE_STEP_NAMES as readonly string[]).includes("script"), false);
+  assert.equal((PIPELINE_STEP_NAMES as readonly string[]).includes("creative_direction"), false);
   assert.equal((PIPELINE_STEP_NAMES as readonly string[]).includes("audio_planning"), false);
 
   const videoPlayer = read("src/components/VideoPlayer.tsx");

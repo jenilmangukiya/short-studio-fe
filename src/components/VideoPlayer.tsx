@@ -55,7 +55,7 @@ export function VideoPlayer({
   const [downloadingType, setDownloadingType] = useState<"captioned" | "original" | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  // Subscribe reactively to VideoDetail so step status transitions (script, voiceover, render, subtitles)
+  // Subscribe reactively to VideoDetail so step status transitions (creative, voiceover, render, subtitles)
   // immediately update player readiness and cache keys without serving stale captioned output.
   const { data: videoDetail } = useQuery<VideoDetail>({
     queryKey: ["video", videoId],
@@ -68,7 +68,9 @@ export function VideoPlayer({
   const steps: StepOut[] = propSteps ?? videoDetail?.steps ?? [];
   const hasSteps = steps.length > 0;
 
-  const scriptStep = steps.find((s) => s.name.toLowerCase() === "script");
+  const scriptStep =
+    steps.find((s) => s.name.toLowerCase() === "creative") ??
+    steps.find((s) => s.name.toLowerCase() === "script");
   const storyboardStep = steps.find((s) => s.name.toLowerCase() === "storyboard");
   const voiceoverStep = steps.find((s) => s.name.toLowerCase() === "voiceover");
   const renderStep = steps.find((s) => s.name.toLowerCase() === "render");

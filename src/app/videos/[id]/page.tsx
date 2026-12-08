@@ -9,7 +9,9 @@ import { StepStepper } from "@/components/StepStepper";
 import { StepDetailPanel } from "@/components/StepDetailPanel";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { api, formatErrorMessage } from "@/lib/api";
-import { PIPELINE_STEP_NAMES, type PipelineStepName } from "@/lib/types";
+import { isPipelineStepName } from "@/lib/types";
+import { getCreativeDurationSummary } from "@/lib/creative-ui";
+import { getPipelineStepLabel } from "@/lib/types";
 import { getVideoStatusConfig, formatFullDateTime } from "@/lib/video-ui";
 import { useVisualStyles } from "@/lib/useVisualStyles";
 import {
@@ -65,9 +67,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   // URL step param initialization:
   // On load: valid ?step= means follow mode is OFF; missing or invalid means follow mode is ON.
   const initialStepParam = searchParams.get("step");
-  const isValidInitialStep = Boolean(
-    initialStepParam && PIPELINE_STEP_NAMES.includes(initialStepParam as PipelineStepName)
-  );
+  const isValidInitialStep = isPipelineStepName(initialStepParam);
 
   const [isFollowing, setIsFollowing] = useState<boolean>(() => !isValidInitialStep);
   const [selectedStepName, setSelectedStepName] = useState<string | null>(() =>
@@ -127,7 +127,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   // Poll background jobs while video pipeline has started and a job/step is active
   const hasStartedSteps = (video?.steps?.length ?? 0) > 0;
   const isAnyVideoStepRunning = (video?.steps ?? []).some((s) => s.status === "running");
-  const { data: jobs } = useQuery({
+  const { data: jobs, dataUpdatedAt: jobsUpdatedAt, isError: jobsPollingFailed } = useQuery({
     queryKey: ["video-jobs", videoId],
     queryFn: () => api.videos.listJobs(videoId),
     enabled: Boolean(videoId) && hasStartedSteps,
@@ -187,8 +187,11 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   });
 
   const rerunMutation = useMutation({
-    mutationFn: ({ stepName, prompt }: { stepName: string; prompt?: string }) =>
-      api.videos.rerunStep(videoId, stepName, prompt),
+    mutationFn: async ({ stepName, prompt }: { stepName: string; prompt?: string }) => {
+      await api.videos.rerunStep(videoId, stepName, prompt);
+      // The backend rerun endpoint resets the stage; /next creates the single generation job.
+      if (stepName === "creative") await api.videos.next(videoId);
+    },
     onSuccess: () => {
       setActionError(null);
       invalidateVideoQueries();
@@ -242,7 +245,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
 
   // "Current step" = first step that is not done; if all are done, the last step
   const currentStep = sortedSteps.find((s) => s.status !== "done") || sortedSteps[sortedSteps.length - 1];
-  const currentStepName = currentStep?.name || "script";
+  const currentStepName = currentStep?.name || "creative";
 
   // Derive shownStep without useEffect:
   // shownStep = isFollowing ? currentStep.name : selectedStepName
@@ -265,34 +268,20 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   const styleMeta = getStyleVisualMeta(effectiveStyleId);
   const hasSnapshot = Boolean(video?.visual_style_snapshot);
 
-  // Duration Lifecycle breakdown
-  const cdStep = sortedSteps.find((s) => s.name === "creative_direction");
-  const storyboardStep = sortedSteps.find((s) => s.name === "storyboard");
+  // Duration Lifecycle: the unified package's metadata is the narration estimate authority.
   const renderStep = sortedSteps.find((s) => s.name === "render");
   const voiceoverStep = sortedSteps.find((s) => s.name === "voiceover");
 
   const requestedMode = video?.duration_mode || "auto";
   const requestedTargetDuration = video?.target_duration;
-
-  // Resolved Target Duration: only authoritative if CD is done and not stale
-  const isCdAuthoritative = cdStep?.status === "done";
-  const cdOutput = cdStep?.output as Record<string, unknown> | null | undefined;
-  const cdData = (cdOutput?.creative_direction || cdOutput) as Record<string, unknown> | null | undefined;
-  const resolvedTargetDuration =
-    isCdAuthoritative && typeof cdData?.resolved_target_duration === "number"
-      ? (cdData.resolved_target_duration as number)
-      : isCdAuthoritative && typeof cdData?.recommended_duration_seconds === "number"
-      ? (cdData.recommended_duration_seconds as number)
-      : null;
-
-  // Estimated Narration Duration (from Storyboard)
-  const isStoryboardDone = storyboardStep?.status === "done";
-  const sbOutput = storyboardStep?.output as Record<string, unknown> | null | undefined;
-  const sbData = (sbOutput?.storyboard || sbOutput) as Record<string, unknown> | null | undefined;
-  const estimatedNarrationDuration =
-    isStoryboardDone && typeof sbData?.total_seconds === "number"
-      ? (sbData.total_seconds as number)
-      : null;
+  const durationSummary = getCreativeDurationSummary(
+    sortedSteps,
+    requestedMode,
+    requestedTargetDuration ?? null
+  );
+  const resolvedTargetDuration = durationSummary.resolvedTarget;
+  const estimatedNarrationDuration = durationSummary.estimatedNarration;
+  const creativeStatus = durationSummary.creativeStatus;
 
   // Actual Generated Duration (Render or Voiceover)
   const isRenderDone = renderStep?.status === "done";
@@ -586,7 +575,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                       <span className="text-slate-400 text-[10px] uppercase font-bold">Requested:</span>
                       <span className="font-semibold">
                         {requestedMode === "auto"
-                          ? "Auto (AI-determined)"
+                          ? "Auto (from narration)"
                           : `${requestedTargetDuration ?? 60}s (Manual)`}
                       </span>
                     </span>
@@ -598,7 +587,9 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                     {resolvedTargetDuration !== null ? (
                       <span
                         className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"
-                        title="AI resolved storytelling target based on topic depth and pacing"
+                        title={requestedMode === "manual"
+                          ? "The requested manual duration is authoritative"
+                          : "Resolved from the completed narration"}
                       >
                         <span className="text-indigo-400 text-[10px] uppercase font-bold">Target:</span>
                         <span className="font-mono">{resolvedTargetDuration}s</span>
@@ -607,20 +598,20 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                       <span
                         className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-50 text-slate-400 border border-slate-200 border-dashed"
                         title={
-                          cdStep?.status === "stale"
-                            ? "Creative Direction output is stale and awaiting rerun"
-                            : cdStep?.status === "running"
-                            ? "Resolving storytelling target in Creative Direction..."
-                            : "Target will be resolved once Creative Direction runs"
+                          creativeStatus === "stale"
+                            ? "Creative output is stale and awaiting regeneration"
+                            : creativeStatus === "running"
+                            ? "Estimating duration from the generated narration..."
+                            : "Target will be resolved after the Creative stage completes"
                         }
                       >
                         <span className="text-[10px] uppercase">Target:</span>
                         <span>
-                          {cdStep?.status === "stale"
+                          {creativeStatus === "stale"
                             ? "Pending Rerun"
-                            : cdStep?.status === "running"
+                            : creativeStatus === "running"
                             ? "Resolving..."
-                            : "Awaiting CD"}
+                            : "Awaiting Creative"}
                         </span>
                       </span>
                     )}
@@ -631,9 +622,9 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                         <span className="text-slate-300 font-bold">&rarr;</span>
                         <span
                           className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-50 text-purple-700 border border-purple-200"
-                          title="Estimated narration duration from Storyboard scene timings"
+                          title="Estimated spoken duration from the completed narration"
                         >
-                          <span className="text-purple-400 text-[10px] uppercase font-bold">Est Script:</span>
+                          <span className="text-purple-400 text-[10px] uppercase font-bold">Est. narration:</span>
                           <span className="font-mono">{Math.round(estimatedNarrationDuration)}s</span>
                         </span>
                       </>
@@ -710,13 +701,13 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                 ) : allDone ? (
                   <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
                     <span className="text-emerald-500 text-sm">✓</span>
-                    All 6 pipeline steps completed successfully
+                    All 7 pipeline stages completed successfully
                   </span>
                 ) : hasStarted ? (
                   <span>
                     Ready for next execution:{" "}
                     <strong className="text-slate-800 capitalize">
-                      {currentStep?.name || "None"}
+                      {currentStep ? getPipelineStepLabel(currentStep.name) : "None"}
                     </strong>
                   </span>
                 ) : (
@@ -851,7 +842,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
               <div className="text-3xl mb-3">⚙️</div>
               <h3 className="text-base font-semibold text-slate-900">Pipeline not yet initialized</h3>
               <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 mb-4">
-                Click the Start button to create the 6 pipeline steps (Script, Storyboard, Images, Voiceover, Render, Subtitles).
+                Click Start to initialize the 7 pipeline stages, beginning with Creative.
               </p>
               <button
                 type="button"
@@ -880,6 +871,8 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                   allSteps={sortedSteps}
                   isAnyRunning={isAnyRunning}
                   jobs={jobs ?? []}
+                  jobsUpdatedAt={jobsUpdatedAt}
+                  jobsPollingFailed={jobsPollingFailed}
                   videoId={videoId}
                   topic={video.topic}
                   visualStyleSnapshot={video.visual_style_snapshot}

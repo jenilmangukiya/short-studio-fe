@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { StepRevision } from "@/lib/types";
+import { getCreativePackage } from "@/lib/creative-ui";
 
 interface StepHistoryModalProps {
   stepName: string;
@@ -11,6 +12,7 @@ interface StepHistoryModalProps {
   onClose: () => void;
   onRollback: (stepName: string, version: number) => Promise<void>;
   isImagesReady?: boolean;
+  allowRollback?: boolean;
 }
 
 export function StepHistoryModal({
@@ -20,6 +22,7 @@ export function StepHistoryModal({
   onClose,
   onRollback,
   isImagesReady,
+  allowRollback = true,
 }: StepHistoryModalProps) {
   const [revisions, setRevisions] = useState<StepRevision[]>([]);
   const [loading, setLoading] = useState(false);
@@ -30,7 +33,7 @@ export function StepHistoryModal({
     stepName.toLowerCase() === "render" ||
     stepName.toLowerCase() === "subtitles" ||
     stepName.toLowerCase() === "subtitle";
-  const isRollbackBlocked = isDownstreamVisualStep && isImagesReady === false;
+  const isRollbackBlocked = (isDownstreamVisualStep && isImagesReady === false) || !allowRollback;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,7 +74,9 @@ export function StepHistoryModal({
     }
 
     const confirmed = window.confirm(
-      `Rollback step "${stepName}" to version ${version}? Downstream steps will become stale and will need to be re-run.`
+      stepName === "creative"
+        ? `Restore the complete Creative package (narration and creative direction) to version ${version}? Downstream steps will become stale and need to be re-run.`
+        : `Rollback step "${stepName}" to version ${version}? Downstream steps will become stale and will need to be re-run.`
     );
     if (!confirmed) return;
 
@@ -119,9 +124,11 @@ export function StepHistoryModal({
           <div className="mb-4 rounded-lg bg-amber-50 border border-amber-300 p-3 text-xs text-amber-950 flex items-start gap-2">
             <span className="text-amber-600 font-bold shrink-0">⚠️</span>
             <div>
-              <p className="font-bold">Rollback Blocked</p>
+              <p className="font-bold">{!allowRollback ? "Legacy Rollback Unavailable" : "Rollback Blocked"}</p>
               <p className="mt-0.5 text-amber-900 leading-relaxed">
-                Cannot rollback {stepName} revisions while scene images are not ready. Please regenerate images first.
+                {!allowRollback
+                  ? "Existing Creative Direction and Script history is preserved for reading, but the legacy pair cannot be rolled back independently."
+                  : `Cannot rollback ${stepName} revisions while scene images are not ready. Please regenerate images first.`}
               </p>
             </div>
           </div>
@@ -147,6 +154,7 @@ export function StepHistoryModal({
                 const formattedDate = rev.created_at
                   ? new Date(rev.created_at).toLocaleString()
                   : "N/A";
+                const creativePackage = stepName === "creative" ? getCreativePackage(rev.output) : null;
 
                 return (
                   <div
@@ -197,6 +205,25 @@ export function StepHistoryModal({
                       <p className="text-[11px] text-slate-500 italic mt-1">
                         &ldquo;{rev.user_prompt}&rdquo;
                       </p>
+                    )}
+
+                    {creativePackage && (
+                      <div className="mt-2 rounded-lg border border-slate-200 bg-white p-3 space-y-1.5">
+                        <p className="text-xs font-bold text-slate-900">
+                          {creativePackage.script.title || "Untitled story"}
+                        </p>
+                        {creativePackage.script.hook && (
+                          <p className="text-xs text-indigo-800">Hook: {creativePackage.script.hook}</p>
+                        )}
+                        {creativePackage.script.narration && (
+                          <p className="text-[11px] leading-relaxed text-slate-600 line-clamp-4">
+                            {creativePackage.script.narration}
+                          </p>
+                        )}
+                        <p className="text-[10px] text-slate-500">
+                          This revision restores narration and matching creative guidance together.
+                        </p>
+                      </div>
                     )}
                   </div>
                 );

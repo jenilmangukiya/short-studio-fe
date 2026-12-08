@@ -517,7 +517,7 @@ export function StoryboardOutputView({
                 </div>
               </div>
 
-              {/* Scene Shared Narration (Read-only - Script step is sole authority) */}
+              {/* Scene Shared Narration (Read-only - Creative package narration is authoritative) */}
               <div className="rounded-lg bg-slate-50/70 border border-slate-200/70 p-3 text-xs">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
