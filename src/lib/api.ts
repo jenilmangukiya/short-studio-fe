@@ -140,6 +140,51 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
 }
 
 export const api = {
+  storyToSpeech: {
+    async generate(text: string): Promise<{ task_id: string; status: "queued" }> {
+      return request("/api/story-to-speech/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+    },
+
+    async getStatus(taskId: string): Promise<{
+      task_id: string;
+      status: "queued" | "generating" | "completed" | "failed";
+      audio_url?: string;
+      duration_seconds?: number;
+      chunks_count?: number;
+      error?: string;
+    }> {
+      return request(`/api/story-to-speech/jobs/${encodeURIComponent(taskId)}`, {
+        cache: "no-store",
+      });
+    },
+
+    async getAudioBlob(audioUrl: string): Promise<Blob> {
+      const token = getToken();
+      const headers = new Headers();
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      const response = await fetch(`/api${audioUrl}`, { headers });
+      if (response.status === 401) {
+        removeToken();
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        if (typeof window !== "undefined") window.location.href = "/login";
+        throw new ApiError(401, "Session expired. Please log in again.", "Unauthorized");
+      }
+      if (!response.ok) {
+        let message = `Could not load generated audio (${response.status}).`;
+        try {
+          const error = await response.json();
+          if (error.detail) message = error.detail;
+        } catch { /* response was not JSON */ }
+        throw new ApiError(response.status, message, message);
+      }
+      return response.blob();
+    },
+  },
+
   auth: {
     async register(data: UserCreate): Promise<User> {
       return request<User>("/api/auth/register", {

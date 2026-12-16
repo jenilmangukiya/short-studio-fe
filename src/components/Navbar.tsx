@@ -68,6 +68,16 @@ export function Navbar() {
               >
                 Audio Library
               </Link>
+              <Link
+                href="/story-to-speech"
+                className={`px-3 py-1.5 rounded-md transition ${
+                  pathname.startsWith("/story-to-speech")
+                    ? "bg-slate-100 text-indigo-700 font-semibold"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                }`}
+              >
+                Story to Speech
+              </Link>
             </nav>
           )}
         </div>
