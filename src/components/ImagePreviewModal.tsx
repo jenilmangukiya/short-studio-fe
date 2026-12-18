@@ -87,7 +87,7 @@ export function ImagePreviewModal({
     videoId,
     beatId,
     sceneIndex: item.index,
-    promptHash: item.prompt_hash,
+    promptHash: `${item.prompt_hash}:${item.image_revision_id || "legacy"}`,
     enabled: isOpen && item.status === "ok" && Boolean(item.file) && !isStale,
     isStale,
   });
@@ -164,7 +164,7 @@ export function ImagePreviewModal({
               videoId={videoId}
               beatId={beatId}
               sceneIndex={item.index}
-              promptHash={item.prompt_hash}
+              promptHash={`${item.prompt_hash}:${item.image_revision_id || "legacy"}`}
               status={item.status}
               hasFile={Boolean(item.file)}
               isStale={isStale}

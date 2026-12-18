@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import type { ImageItem, ImagesMeta, StoryboardScene } from "@/lib/types";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { ImageItem, ImagesMeta, StoryboardScene, JobOut } from "@/lib/types";
+import { api, formatErrorMessage } from "@/lib/api";
+import { getCurrentEditingItem, readImageRevisionFields } from "@/lib/image-revisions";
 import { CollapsibleJson } from "./CollapsibleJson";
 import { AuthenticatedImage } from "./AuthenticatedImage";
 import { ImagePreviewModal } from "./ImagePreviewModal";
@@ -13,6 +16,9 @@ interface ImagesOutputViewProps {
   isStale?: boolean;
   isRunning?: boolean;
   storyboardScenes?: StoryboardScene[];
+  activeEditJob?: JobOut;
+  latestEditJob?: JobOut;
+  editsDisabled?: boolean;
 }
 
 interface ValidatedImagesOutput {
@@ -134,6 +140,7 @@ function parseAndValidateImages(output: unknown): ValidatedImagesOutput | null {
       output_tokens,
       total_tokens,
       error,
+      ...readImageRevisionFields(it),
     });
   }
 
@@ -164,13 +171,36 @@ export function ImagesOutputView({
   isStale = false,
   isRunning = false,
   storyboardScenes,
+  activeEditJob,
+  latestEditJob,
+  editsDisabled = false,
 }: ImagesOutputViewProps) {
   const [previewScene, setPreviewScene] = useState<ImageItem | null>(null);
   const [copyStatus, setCopyStatus] = useState<Record<string, "copied" | "failed">>({});
   const [showRaw, setShowRaw] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [editing, setEditing] = useState<ImageItem | null>(null);
+  const [feedback, setFeedback] = useState("");
+  const [disableEditRetries, setDisableEditRetries] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [submittedEditJob, setSubmittedEditJob] = useState<JobOut | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const invalidatedEditRef = useRef<string | null>(null);
 
   const parsed = parseAndValidateImages(output);
+
+  useEffect(() => {
+    if (latestEditJob?.status !== "completed" || invalidatedEditRef.current === latestEditJob.id) return;
+    invalidatedEditRef.current = latestEditJob.id;
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["video", videoId] }),
+      queryClient.invalidateQueries({ queryKey: ["video-jobs", videoId] }),
+      queryClient.invalidateQueries({ queryKey: ["video-blob", videoId] }),
+      queryClient.invalidateQueries({ queryKey: ["video-subtitles", videoId] }),
+    ]);
+  }, [latestEditJob?.id, latestEditJob?.status, queryClient, videoId]);
 
   // Fallback to raw JSON viewer if payload shape is completely unrecognizable
   if (!parsed && !isRunning) {
@@ -185,10 +215,50 @@ export function ImagesOutputView({
   }
 
   const items = parsed?.items || [];
+  const editingImage = getCurrentEditingItem(items, editing);
   const complete = parsed?.complete ?? (!isRunning && items.length > 0);
   const warnings = parsed?.warnings || [];
   const meta = parsed?.meta;
   const isActuallyMock = isMock || Boolean(parsed?.mock);
+  const submittingBeat = activeEditJob?.target_beat_id;
+  const dialogEditJob = submittedEditJob
+    ? (latestEditJob?.id === submittedEditJob.id ? latestEditJob : submittedEditJob)
+    : undefined;
+
+  const submitEdit = async () => {
+    const beatId = editingImage?.beat_id || editingImage?.id;
+    if (!editingImage || !beatId) return;
+    setEditSubmitting(true);
+    setEditError(null);
+    try {
+      const queuedJob = await api.videos.editBeatImage(videoId, beatId, feedback, editingImage.image_revision_id || "legacy", disableEditRetries);
+      setSubmittedEditJob(queuedJob);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["video", videoId] }),
+        queryClient.invalidateQueries({ queryKey: ["video-jobs", videoId] }),
+      ]);
+    } catch (error) {
+      setEditError(formatErrorMessage(error));
+    } finally {
+      setEditSubmitting(false);
+    }
+  };
+  const restoreImage = async (item: ImageItem, revisionId: string) => {
+    const beatId = item.beat_id || item.id;
+    if (!beatId) return;
+    setRestoreError(null);
+    try {
+      await api.videos.restoreBeatImage(videoId, beatId, revisionId, item.image_revision_id || "legacy");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["video", videoId] }),
+        queryClient.invalidateQueries({ queryKey: ["video-jobs", videoId] }),
+        queryClient.invalidateQueries({ queryKey: ["video-blob", videoId] }),
+        queryClient.invalidateQueries({ queryKey: ["video-subtitles", videoId] }),
+      ]);
+    } catch (error) {
+      setRestoreError(formatErrorMessage(error));
+    }
+  };
 
   // Map storyboard scenes for quick lookup by scene index
   const storyboardMap = new Map<number, StoryboardScene>();
@@ -459,6 +529,7 @@ export function ImagesOutputView({
           const narration = matchingBeat?.narration_text || sbScene?.narration || "";
           const shotType = matchingBeat?.shot_type;
           const shortHash = item?.prompt_hash ? item.prompt_hash.slice(0, 8) : "";
+          const isThisEditing = Boolean(item && submittingBeat && (item.beat_id === submittingBeat || item.id === submittingBeat));
           const durationSec = matchingBeat?.duration_seconds ?? sbScene?.est_seconds;
 
           // 1. Scene currently generating
@@ -575,7 +646,7 @@ export function ImagesOutputView({
                     videoId={videoId}
                     beatId={item.beat_id || item.id}
                     sceneIndex={item.index}
-                    promptHash={item.prompt_hash}
+                    promptHash={`${item.prompt_hash}:${item.image_revision_id || "legacy"}`}
                     status={item.status}
                     hasFile={Boolean(item.file)}
                     isStale={isStale}
@@ -626,6 +697,22 @@ export function ImagesOutputView({
                     )}
                   </div>
                 </div>
+
+                {item.status === "ok" && Boolean(item.beat_id || item.id) && !isStale && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" disabled={editsDisabled || Boolean(submittingBeat)} onClick={() => { setEditing(item); setFeedback(""); setEditError(null); setSubmittedEditJob(null); }} className="rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
+                      {isThisEditing ? "Editing image…" : "Edit Image"}
+                    </button>
+                    {item.revisions?.map((revision, revisionIndex) => revision.image_revision_id ? (
+                      <button key={`${revision.image_revision_id}-${revisionIndex}`} type="button" disabled={editsDisabled || Boolean(submittingBeat)} onClick={() => void restoreImage(item, revision.image_revision_id!)} className="rounded-md border border-slate-200 px-2 py-1.5 text-[11px] text-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
+                        Restore revision {revisionIndex + 1}
+                      </button>
+                    ) : null)}
+                    {item.reused_dependents && item.reused_dependents.length > 0 && <span className="basis-full text-[11px] text-amber-700">Other beats still reuse their saved files: {item.reused_dependents.join(", ")}</span>}
+                    {isThisEditing && <span className="self-center text-xs text-blue-700">{activeEditJob?.status === "queued" ? "Queued" : "Generating this image"}</span>}
+                    {!activeEditJob && latestEditJob?.target_beat_id && (latestEditJob.target_beat_id === (item.beat_id || item.id)) && ["dead_letter", "failed"].includes(latestEditJob.status) && <span role="alert" className="self-center text-xs text-red-700">{latestEditJob.error || latestEditJob.attempt_error || "Image edit failed"}</span>}
+                  </div>
+                )}
 
                 {/* Narration Snippet */}
                 {narration && (
@@ -770,6 +857,25 @@ export function ImagesOutputView({
           isStale={isStale}
         />
       )}
+      {editingImage && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 p-4" role="dialog" aria-modal="true" aria-labelledby="edit-image-title">
+          <div className="grid max-h-[90vh] w-full max-w-3xl grid-cols-1 gap-5 overflow-auto rounded-xl bg-white p-5 md:grid-cols-2">
+            <div><h2 id="edit-image-title" className="mb-2 text-lg font-bold">Edit scene image</h2><AuthenticatedImage videoId={videoId} beatId={editingImage.beat_id || editingImage.id} sceneIndex={editingImage.index} promptHash={`${editingImage.prompt_hash}:${editingImage.image_revision_id || "legacy"}`} status={editingImage.status} hasFile={Boolean(editingImage.file)} alt="Current scene image" aspectRatio="aspect-[9/16]" imgClassName="h-full w-full object-contain" /></div>
+            <div className="flex flex-col gap-3">
+              <label className="text-sm font-semibold text-slate-800" htmlFor="image-edit-feedback">What should change?</label>
+              <textarea id="image-edit-feedback" value={feedback} onChange={(event) => setFeedback(event.target.value)} maxLength={2000} rows={7} placeholder="Keep everything the same, but…" className="w-full rounded-lg border border-slate-300 p-3 text-sm" />
+              <div className="text-right text-xs text-slate-500">{feedback.length}/2000</div>
+              <label className="flex items-start gap-2 text-xs text-slate-700"><input type="checkbox" checked={disableEditRetries} onChange={(event) => setDisableEditRetries(event.target.checked)} /><span>Single attempt only — do not retry this edit if it fails.</span></label>
+              {dialogEditJob && ["queued", "running"].includes(dialogEditJob.status) && <p className="flex items-center gap-2 text-sm text-blue-700"><span className="h-3 w-3 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />{dialogEditJob.status === "queued" ? "Edit queued" : "Generating replacement image"}</p>}
+              {dialogEditJob?.status === "completed" && <p className="text-sm text-emerald-700">Image edit complete. The updated image is now on the scene card.</p>}
+              {editError && <p role="alert" className="text-sm text-red-700">{editError}</p>}
+              {dialogEditJob && ["dead_letter", "failed"].includes(dialogEditJob.status) && <p role="alert" className="text-sm text-red-700">{dialogEditJob.error || dialogEditJob.attempt_error || "Image edit failed. The current image is unchanged."}</p>}
+              <div className="mt-auto flex justify-end gap-2"><button type="button" disabled={editSubmitting} onClick={() => { setEditing(null); setSubmittedEditJob(null); }} className="rounded-md border px-4 py-2 text-sm cursor-pointer disabled:cursor-not-allowed">Cancel</button><button type="button" disabled={editSubmitting || Boolean(dialogEditJob && ["queued", "running"].includes(dialogEditJob.status)) || !feedback.trim() || editsDisabled || Boolean(submittingBeat)} onClick={() => void submitEdit()} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">{editSubmitting ? "Submitting…" : dialogEditJob && ["queued", "running"].includes(dialogEditJob.status) ? "Editing…" : "Edit Image"}</button></div>
+            </div>
+          </div>
+        </div>
+      )}
+      {restoreError && <p role="alert" className="text-sm text-red-700">{restoreError}</p>}
     </div>
   );
 }

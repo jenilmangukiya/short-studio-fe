@@ -12,7 +12,7 @@ import { api, formatErrorMessage } from "@/lib/api";
 import { isPipelineStepName } from "@/lib/types";
 import { getCreativeDurationSummary } from "@/lib/creative-ui";
 import { getPipelineStepLabel } from "@/lib/types";
-import { getVideoStatusConfig, formatFullDateTime } from "@/lib/video-ui";
+import { getVideoStatusConfig, formatFullDateTime, shouldPollVideoJobs } from "@/lib/video-ui";
 import { useVisualStyles } from "@/lib/useVisualStyles";
 import {
   getVideoEffectiveStyleId,
@@ -131,7 +131,8 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
     queryKey: ["video-jobs", videoId],
     queryFn: () => api.videos.listJobs(videoId),
     enabled: Boolean(videoId) && hasStartedSteps,
-    refetchInterval: isAnyVideoStepRunning ? 2000 : false,
+    refetchInterval: (query) =>
+      shouldPollVideoJobs(isAnyVideoStepRunning, query.state.data) ? 2000 : false,
   });
 
   // Track render and storyboard step transitions from running -> finished to refresh media/job queries immediately

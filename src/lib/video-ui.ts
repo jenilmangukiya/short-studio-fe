@@ -1,4 +1,17 @@
-import type { VideoSummary, VideoStatus } from "./types";
+import type { JobOut, VideoSummary, VideoStatus } from "./types";
+
+export function shouldPollVideoJobs(
+  isAnyVideoStepRunning: boolean,
+  jobs: readonly Pick<JobOut, "operation_kind" | "status">[] | undefined
+): boolean {
+  return isAnyVideoStepRunning || Boolean(
+    jobs?.some(
+      (job) =>
+        job.operation_kind === "image_edit" &&
+        (job.status === "queued" || job.status === "running")
+    )
+  );
+}
 
 export type VideoSortOption = "newest" | "oldest" | "title";
 export type VideoViewMode = "grid" | "list";

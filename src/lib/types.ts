@@ -98,6 +98,8 @@ export interface JobOut {
   previous_failure_code?: string | null;
   attempt_error?: string | null;
   previous_attempt_error?: string | null;
+  operation_kind?: string | null;
+  target_beat_id?: string | null;
 }
 
 export type StepOut = components["schemas"]["StepOut"] & {
@@ -648,7 +650,17 @@ export interface ImageItem {
   output_tokens?: number | null;
   total_tokens?: number | null;
   error?: string | null;
+  image_revision_id?: string;
+  revisions?: ImageRevision[];
+  edit_history?: { request_id?: string; feedback?: string; prompt?: string; image_revision_id?: string }[];
+  reused_dependents?: string[];
   [key: string]: unknown;
+}
+
+export interface ImageRevision {
+  image_revision_id: string;
+  file?: string | null;
+  saved_at?: string;
 }
 
 export interface ImagesData {

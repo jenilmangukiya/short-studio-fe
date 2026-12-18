@@ -6,8 +6,10 @@ import {
   formatFullDateTime,
   computeVideoMetrics,
   filterAndSortVideos,
+  shouldPollVideoJobs,
 } from "../src/lib/video-ui.ts";
 import type { VideoSummary } from "../src/lib/types.ts";
+import { getCurrentEditingItem, readImageRevisionFields } from "../src/lib/image-revisions.ts";
 
 function createMockVideo(
   id: string,
@@ -242,6 +244,44 @@ test("11. Video detail header: compact layout, clamped description, and manually
 
   // 4. Hero section renders when expanded
   assert.match(pageSource, /Full Short Video Ready/);
+});
+
+test("active image edits keep the video jobs query polling after the Images step settles", () => {
+  assert.equal(
+    shouldPollVideoJobs(false, [{ operation_kind: "image_edit", status: "running" }]),
+    true
+  );
+  assert.equal(
+    shouldPollVideoJobs(false, [{ operation_kind: "image_edit", status: "queued" }]),
+    true
+  );
+  assert.equal(
+    shouldPollVideoJobs(false, [{ operation_kind: "image_edit", status: "completed" }]),
+    false
+  );
+  assert.equal(shouldPollVideoJobs(true, []), true);
+  assert.equal(shouldPollVideoJobs(false, undefined), false);
+});
+
+test("image parsing retains revision IDs and history needed for edit and restore", () => {
+  const revisionFields = readImageRevisionFields({
+    image_revision_id: "current-revision",
+    revisions: [{ image_revision_id: "old-revision", file: "old.png", saved_at: "2026-12-18T00:00:00Z" }],
+    edit_history: [{ request_id: "edit-1", feedback: "Make the cup white", image_revision_id: "current-revision" }],
+    reused_dependents: ["beat_2_3"],
+  });
+
+  assert.equal(revisionFields.image_revision_id, "current-revision");
+  assert.deepEqual(revisionFields.revisions, [{ image_revision_id: "old-revision", file: "old.png", saved_at: "2026-12-18T00:00:00Z" }]);
+  assert.equal(revisionFields.edit_history?.[0].feedback, "Make the cup white");
+  assert.deepEqual(revisionFields.reused_dependents, ["beat_2_3"]);
+});
+
+test("open edit dialog follows the latest item revision after the scene card refreshes", () => {
+  const previouslySelected = { beat_id: "beat_2_2", file: "old.png", image_revision_id: "revision-old" };
+  const refreshedItem = { beat_id: "beat_2_2", file: "white-cup.png", image_revision_id: "revision-new" };
+
+  assert.equal(getCurrentEditingItem([refreshedItem], previouslySelected), refreshedItem);
 });
 
 

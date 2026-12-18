@@ -120,6 +120,8 @@ export function StepDetailPanel({
   const latestStepJob = jobs.find(
     (j) => j.step_name?.toLowerCase() === step.name.toLowerCase()
   );
+  const latestImageEditJob = isImages ? jobs.find((job) => job.step_name === "images" && job.operation_kind === "image_edit") : undefined;
+  const activeImageEditJob = latestImageEditJob && ["queued", "running"].includes(latestImageEditJob.status) ? latestImageEditJob : undefined;
   const isMock = Boolean(
     step.output &&
       typeof step.output === "object" &&
@@ -630,6 +632,9 @@ export function StepDetailPanel({
                       isStale={true}
                       isRunning={isRunning}
                       storyboardScenes={storyboardScenes}
+                      activeEditJob={activeImageEditJob}
+                      latestEditJob={latestImageEditJob}
+                      editsDisabled={Boolean(isAnyRunning && !activeImageEditJob)}
                     />
                   ) : isVoiceover ? (
                     <VoiceoverOutputView
@@ -787,8 +792,11 @@ export function StepDetailPanel({
                 output={step.output}
                 isMock={isMock}
                 isStale={isStale}
-                isRunning={isRunning}
+                isRunning={isRunning && !activeImageEditJob}
                 storyboardScenes={storyboardScenes}
+                activeEditJob={activeImageEditJob}
+                latestEditJob={latestImageEditJob}
+                editsDisabled={Boolean(isAnyRunning && !activeImageEditJob)}
               />
             ) : isVoiceover ? (
               <VoiceoverOutputView

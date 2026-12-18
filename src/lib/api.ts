@@ -284,6 +284,22 @@ export const api = {
       return request<VideoDetail>(`/api/videos/${id}`);
     },
 
+    async editBeatImage(videoId: string, beatId: string, feedback: string, expectedImageRevision?: string, disableRetries = false): Promise<JobOut> {
+      return request<JobOut>(`/api/videos/${videoId}/images/beats/${encodeURIComponent(beatId)}/edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ feedback, expected_image_revision: expectedImageRevision, disable_retries: disableRetries }),
+      });
+    },
+
+    async restoreBeatImage(videoId: string, beatId: string, revisionId: string, expectedImageRevision?: string): Promise<{ status: string }> {
+      return request<{ status: string }>(`/api/videos/${videoId}/images/beats/${encodeURIComponent(beatId)}/restore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision_id: revisionId, expected_image_revision: expectedImageRevision }),
+      });
+    },
+
     async delete(id: string): Promise<void> {
       return request<void>(`/api/videos/${id}`, {
         method: "DELETE",
