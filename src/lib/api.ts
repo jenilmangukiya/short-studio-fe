@@ -141,11 +141,15 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
 
 export const api = {
   storyToSpeech: {
-    async generate(text: string): Promise<{ task_id: string; status: "queued" }> {
+    async generate(
+      text: string,
+      voice: string,
+      speed: number,
+    ): Promise<{ task_id: string; status: "queued" }> {
       return request("/api/story-to-speech/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, voice, speed }),
       });
     },
 
@@ -155,6 +159,8 @@ export const api = {
       audio_url?: string;
       duration_seconds?: number;
       chunks_count?: number;
+      voice?: string;
+      speed?: number;
       error?: string;
     }> {
       return request(`/api/story-to-speech/jobs/${encodeURIComponent(taskId)}`, {
