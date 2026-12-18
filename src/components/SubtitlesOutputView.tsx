@@ -50,7 +50,6 @@ function StylePreviewSample({ styleId }: { styleId: string }) {
             WebkitTextStroke: "1.5px #000000",
             paintOrder: "stroke fill",
             textShadow: "0 0 10px rgba(40, 245, 252, 0.9), 0 2px 4px rgba(0, 0, 0, 0.9)",
-            transform: "scale(1.06)",
             display: "inline-block",
           }}
           className="text-xs"
@@ -86,7 +85,6 @@ function StylePreviewSample({ styleId }: { styleId: string }) {
             WebkitTextStroke: "1.5px #000000",
             paintOrder: "stroke fill",
             textShadow: "0 0 10px rgba(255, 230, 0, 0.85), 0 2px 4px rgba(0, 0, 0, 0.9)",
-            transform: "scale(1.10)",
             textTransform: "uppercase",
             display: "inline-block",
           }}
@@ -101,10 +99,10 @@ function StylePreviewSample({ styleId }: { styleId: string }) {
   // clean_cinematic (Default)
   return (
     <div className="bg-black/85 rounded-lg p-2 border border-white/10 flex items-center justify-center gap-1.5 shadow-2xs">
-      <span className="text-white/85 font-bold text-xs">
+      <span className="text-white/85 font-bold text-xs drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
         Clean
       </span>
-      <span className="text-amber-300 font-black text-xs scale-105 drop-shadow-[0_0_8px_rgba(251,191,36,0.85)] inline-block">
+      <span className="text-amber-300 font-bold text-xs drop-shadow-[0_0_8px_rgba(251,191,36,0.85)]">
         Caption
       </span>
     </div>

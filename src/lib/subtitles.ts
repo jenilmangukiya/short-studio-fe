@@ -60,7 +60,7 @@ export function getSubtitleWordStyle(
   if (resolved === "remotion_neon") {
     return {
       color: isActive ? "#28F5FC" : "#FFFFFF",
-      scale: isActive ? 1.06 : 1.0,
+      scale: 1.0,
       textTransform: "none",
       textStroke: "2.5px #000000",
       paintOrder: "stroke fill",
@@ -76,7 +76,7 @@ export function getSubtitleWordStyle(
   if (resolved === "dynamic_highlight") {
     return {
       color: isActive ? "#FFE600" : "#FFFFFF",
-      scale: isActive ? 1.1 : 1.0,
+      scale: 1.0,
       textTransform: "uppercase",
       textStroke: "3px #000000",
       paintOrder: "stroke fill",
@@ -92,12 +92,12 @@ export function getSubtitleWordStyle(
   // clean_cinematic (Default)
   return {
     color: isActive ? "#fcd34d" : "rgba(255, 255, 255, 0.85)",
-    scale: isActive ? 1.1 : 1.0,
+    scale: 1.0,
     textTransform: "none",
     textShadow: isActive
       ? "0 0 12px rgba(251, 191, 36, 0.85)"
       : "0 2px 4px rgba(0, 0, 0, 0.85)",
-    fontWeight: isActive ? 900 : 700,
+    fontWeight: 700,
   };
 }
 
@@ -337,33 +337,17 @@ export function getActiveWordIndex(chunk: SubtitleChunk, currentTime: number): n
   const words = chunk.words;
   if (!words || words.length === 0) return -1;
 
-  for (let i = 0; i < words.length; i++) {
-    const word = words[i];
-    const nextWord = words[i + 1];
-
-    // Current time is within the spoken boundaries of this word
-    if (currentTime >= word.start && currentTime <= word.end) {
-      return i;
+  // Word end times can overlap the next word's start. Advance at each new start
+  // so an earlier word cannot regain active color during that overlap.
+  let activeIndex = 0;
+  for (let i = 1; i < words.length; i++) {
+    if (currentTime < words[i].start) {
+      break;
     }
-
-    // Current time is in the micro-gap between this word and the next word:
-    // keep the current word highlighted for a seamless transition.
-    if (nextWord && currentTime > word.end && currentTime < nextWord.start) {
-      return i;
-    }
+    activeIndex = i;
   }
 
-  // If time is before the first word but within the chunk's display window
-  if (currentTime < words[0].start) {
-    return 0;
-  }
-
-  // If time is after the last word's end but within chunk's trailing display window
-  if (currentTime > words[words.length - 1].end) {
-    return words.length - 1;
-  }
-
-  return -1;
+  return activeIndex;
 }
 
 /**

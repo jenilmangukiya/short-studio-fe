@@ -70,37 +70,35 @@ test("3. Legacy video record without style resolves to clean_cinematic", () => {
   assert.equal(resolved, "clean_cinematic");
 });
 
-test("4. Clean Cinematic word styling: preserves existing default appearance", () => {
+test("4. Clean Cinematic changes active color and shadow without resizing", () => {
   const activeStyle = getSubtitleWordStyle("clean_cinematic", true);
   const inactiveStyle = getSubtitleWordStyle("clean_cinematic", false);
 
-  // Active word: amber-300, 110% scale, normal casing, prominent shadow
   assert.equal(activeStyle.color, "#fcd34d");
-  assert.equal(activeStyle.scale, 1.1);
-  assert.equal(activeStyle.textTransform, "none");
-  assert.equal(activeStyle.fontWeight, 900);
-  assert.ok(activeStyle.textShadow?.includes("251, 191, 36"));
-
-  // Inactive word: white/85, 100% scale, normal casing
   assert.equal(inactiveStyle.color, "rgba(255, 255, 255, 0.85)");
-  assert.equal(inactiveStyle.scale, 1.0);
-  assert.equal(inactiveStyle.textTransform, "none");
-  assert.equal(inactiveStyle.fontWeight, 700);
+  assert.equal(activeStyle.scale, 1.0);
+  assert.equal(activeStyle.scale, inactiveStyle.scale);
+  assert.equal(activeStyle.textTransform, "none");
+  assert.equal(activeStyle.fontWeight, 700);
+  assert.equal(activeStyle.fontWeight, inactiveStyle.fontWeight);
+  assert.notEqual(activeStyle.textShadow, inactiveStyle.textShadow);
+  assert.ok(activeStyle.textShadow?.includes("251, 191, 36"));
 });
 
-test("5. Remotion Neon word styling: bold white inactive, electric cyan active at ~106% scale with strong outline", () => {
+test("5. Remotion Neon changes active color and shadow without resizing", () => {
   const activeStyle = getSubtitleWordStyle("remotion_neon", true);
   const inactiveStyle = getSubtitleWordStyle("remotion_neon", false);
 
-  // Active word: electric cyan (#28F5FC), 1.06 scale (~106%), stroke, cyan glow
   assert.equal(activeStyle.color, "#28F5FC");
-  assert.equal(activeStyle.scale, 1.06);
+  assert.equal(activeStyle.scale, 1.0);
+  assert.equal(activeStyle.scale, inactiveStyle.scale);
   assert.equal(activeStyle.textTransform, "none");
   assert.equal(activeStyle.textStroke, "2.5px #000000");
   assert.equal(activeStyle.paintOrder, "stroke fill");
+  assert.notEqual(activeStyle.textShadow, inactiveStyle.textShadow);
   assert.ok(activeStyle.textShadow?.includes("40, 245, 252"));
 
-  // Inactive word: bold white (#FFFFFF), 1.0 scale, stroke, strong shadow
+  // Inactive word: bold white (#FFFFFF), same scale, stroke, stable shadow
   assert.equal(inactiveStyle.color, "#FFFFFF");
   assert.equal(inactiveStyle.scale, 1.0);
   assert.equal(inactiveStyle.textTransform, "none");
@@ -109,19 +107,20 @@ test("5. Remotion Neon word styling: bold white inactive, electric cyan active a
   assert.ok(inactiveStyle.textShadow?.includes("rgba(0, 0, 0, 0.95)"));
 });
 
-test("6. Dynamic Highlight word styling: uppercase captions, yellow active at ~110% scale with strong outline", () => {
+test("6. Dynamic Highlight changes active color and shadow without resizing", () => {
   const activeStyle = getSubtitleWordStyle("dynamic_highlight", true);
   const inactiveStyle = getSubtitleWordStyle("dynamic_highlight", false);
 
-  // Active word: vibrant yellow (#FFE600), 1.10 scale (110%), uppercase, yellow punch glow
   assert.equal(activeStyle.color, "#FFE600");
-  assert.equal(activeStyle.scale, 1.1);
+  assert.equal(activeStyle.scale, 1.0);
+  assert.equal(activeStyle.scale, inactiveStyle.scale);
   assert.equal(activeStyle.textTransform, "uppercase");
   assert.equal(activeStyle.textStroke, "3px #000000");
   assert.equal(activeStyle.paintOrder, "stroke fill");
+  assert.notEqual(activeStyle.textShadow, inactiveStyle.textShadow);
   assert.ok(activeStyle.textShadow?.includes("255, 230, 0"));
 
-  // Inactive word: white (#FFFFFF), 1.0 scale, uppercase, strong outline and shadow
+  // Inactive word: white (#FFFFFF), same scale, uppercase, stable outline and shadow
   assert.equal(inactiveStyle.color, "#FFFFFF");
   assert.equal(inactiveStyle.scale, 1.0);
   assert.equal(inactiveStyle.textTransform, "uppercase");
@@ -150,7 +149,7 @@ test("7. Active-word styling resets correctly across words", () => {
   const word0StyleT1 = getSubtitleWordStyle("remotion_neon", activeIdx1 === 0);
   const word1StyleT1 = getSubtitleWordStyle("remotion_neon", (activeIdx1 as number) === 1);
   assert.equal(word0StyleT1.color, "#28F5FC");
-  assert.equal(word0StyleT1.scale, 1.06);
+  assert.equal(word0StyleT1.scale, 1.0);
   assert.equal(word1StyleT1.color, "#FFFFFF");
   assert.equal(word1StyleT1.scale, 1.0);
 
@@ -163,7 +162,26 @@ test("7. Active-word styling resets correctly across words", () => {
   assert.equal(word0StyleT2.color, "#FFFFFF");
   assert.equal(word0StyleT2.scale, 1.0);
   assert.equal(word1StyleT2.color, "#28F5FC");
-  assert.equal(word1StyleT2.scale, 1.06);
+  assert.equal(word1StyleT2.scale, 1.0);
+});
+
+test("7b. Active word advances at next start despite overlapping end timestamps", () => {
+  const chunk: SubtitleChunk = {
+    id: "overlap-chunk",
+    segmentIndex: 1,
+    start: 1.0,
+    end: 4.0,
+    words: [
+      { text: "First", start: 1.0, end: 2.5 },
+      { text: "second", start: 2.0, end: 3.5 },
+      { text: "third", start: 3.0, end: 4.0 },
+    ],
+  };
+
+  assert.equal(getActiveWordIndex(chunk, 1.9), 0);
+  assert.equal(getActiveWordIndex(chunk, 2.0), 1);
+  assert.equal(getActiveWordIndex(chunk, 2.5), 1);
+  assert.equal(getActiveWordIndex(chunk, 3.0), 2);
 });
 
 test("8. Subtitle timing synchronization and chunking is identical across styles", () => {
@@ -198,8 +216,8 @@ test("8. Subtitle timing synchronization and chunking is identical across styles
   const cleanWord = getSubtitleWordStyle("clean_cinematic", true);
   const dynamicWord = getSubtitleWordStyle("dynamic_highlight", true);
 
-  assert.equal(cleanWord.scale, 1.1);
-  assert.equal(dynamicWord.scale, 1.1);
+  assert.equal(cleanWord.scale, 1.0);
+  assert.equal(dynamicWord.scale, 1.0);
   assert.equal(dynamicWord.textTransform, "uppercase");
 });
 

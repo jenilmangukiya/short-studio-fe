@@ -144,9 +144,8 @@ export function SubtitleOverlay({
                   textShadow: isActive
                     ? "0 0 16px rgba(40, 245, 252, 0.9), 0 2px 4px rgba(0, 0, 0, 0.9)"
                     : "0 2px 4px rgba(0, 0, 0, 0.8)",
-                  transform: isActive ? "scale(1.06)" : "scale(1)",
                   display: "inline-block",
-                  transition: "transform 150ms ease-out, color 150ms ease-out",
+                  transition: "color 120ms linear",
                 }}
                 className="text-base sm:text-lg leading-tight"
               >
@@ -189,9 +188,8 @@ export function SubtitleOverlay({
                   textShadow: isActive
                     ? "0 0 16px rgba(255, 230, 0, 0.85), 0 2px 4px rgba(0, 0, 0, 0.9)"
                     : "0 2px 4px rgba(0, 0, 0, 0.8)",
-                  transform: isActive ? "scale(1.10)" : "scale(1)",
                   display: "inline-block",
-                  transition: "transform 150ms ease-out, color 150ms ease-out",
+                  transition: "color 120ms linear",
                 }}
                 className="text-base sm:text-lg leading-tight uppercase"
               >
@@ -204,7 +202,7 @@ export function SubtitleOverlay({
     );
   }
 
-  // 3. Clean Cinematic (Default): Preserves existing frontend subtitle appearance exactly
+  // 3. Clean Cinematic (Default): Stable typography with an active-word color highlight
   return (
     <div
       className="pointer-events-none absolute inset-x-0 bottom-[18%] z-10 flex items-center justify-center px-4 select-none"
@@ -221,10 +219,10 @@ export function SubtitleOverlay({
               key={`${chunk.id}-w-${idx}`}
               data-testid={`subtitle-word-${idx}`}
               data-active={isActive ? "true" : "false"}
-              className={`inline-block transition-all duration-150 ease-out text-sm sm:text-base tracking-wide ${
+              className={`inline-block font-bold transition-colors duration-100 ease-linear text-sm sm:text-base tracking-wide ${
                 isActive
-                  ? "font-black text-amber-300 scale-110 drop-shadow-[0_0_12px_rgba(251,191,36,0.85)]"
-                  : "font-bold text-white/85 scale-100 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
+                  ? "text-amber-300 drop-shadow-[0_0_12px_rgba(251,191,36,0.85)]"
+                  : "text-white/85 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
               }`}
             >
               {word.text}
