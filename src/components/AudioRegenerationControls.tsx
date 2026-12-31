@@ -70,7 +70,7 @@ export function AudioRegenerationControls({
   const getDisabledReason = (): string | null => {
     if (isAnyRunning) return "Wait for the active pipeline job to finish before regenerating audio.";
     if (isAudioDirectionStale) {
-      return "Storyboard audio direction is stale (audio_direction_stale). Run Regenerate AI Audio Plan before audio-only remixing/re-selection.";
+      return "Storyboard audio direction is stale (audio_direction_stale). Use Update sound with AI before audio-only remixing/re-selection.";
     }
     if (isStoryboardInvalid || hasValidationErrors) {
       return "Fix storyboard or audio intention validation errors before regenerating audio.";

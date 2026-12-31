@@ -1,4 +1,4 @@
-import type { AudioIntention } from "./types";
+import type { AudioIntention, AudioTimingAnchor, ResolvedAudioItem, StoryboardScene } from "./types";
 
 function count(total: number, one: string, many: string): string {
   return `${total} ${total === 1 ? one : many}`;
@@ -21,4 +21,42 @@ export function getStoryboardSummary(sceneCount: number, pictureCount: number, s
     count(pictureCount, "shot", "shots"),
     `about ${Math.round(seconds)} seconds`,
   ].join(" • ");
+}
+
+/** When a sound plays, without beat ids or offsets. */
+export function getSoundTiming(
+  anchor: AudioTimingAnchor,
+  scenes: Pick<StoryboardScene, "index" | "visual_beats">[]
+): string {
+  const scene =
+    anchor.scene_index ??
+    (anchor.beat_id
+      ? scenes.find((item) => item.visual_beats?.some((beat) => beat.id === anchor.beat_id))?.index
+      : undefined);
+  const inScene = scene ? `Scene ${scene}` : "One moment";
+
+  switch (anchor.kind) {
+    case "entire_video":
+      return "Whole video";
+    case "narrative_section":
+      return anchor.end_scene_index && anchor.end_scene_index !== scene
+        ? `Scenes ${scene ?? "?"} to ${anchor.end_scene_index}`
+        : inScene;
+    case "narration_phrase":
+      return anchor.narration_phrase ? `When you hear “${anchor.narration_phrase}”` : inScene;
+    default:
+      return inScene;
+  }
+}
+
+/** Plain note for a sound that will not simply play, or null when all is well. */
+export function getSoundNote(
+  intention: Pick<AudioIntention, "playback">,
+  resolved?: Pick<ResolvedAudioItem, "status">
+): string | null {
+  if (intention.playback.behavior === "silence" || resolved?.status === "omitted_silence") {
+    return "A quiet moment on purpose";
+  }
+  if (!resolved) return "Sound not chosen yet";
+  return resolved.status === "resolved" ? null : "No matching sound found, so it will be skipped";
 }

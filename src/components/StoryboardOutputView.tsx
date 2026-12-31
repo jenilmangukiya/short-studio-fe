@@ -202,6 +202,7 @@ export function StoryboardOutputView({
   } = parsed;
 
   const isAudioDirectionStale = Boolean(meta?.audio_direction_stale);
+  const hasSoundProblem = isAudioDirectionStale || (audioValidationErrors ?? []).length > 0;
 
   // Beat-level save handler: updates ONLY the edited beat, preserving sibling beats and scene context
   const handleSaveBeat = async (
@@ -436,14 +437,16 @@ export function StoryboardOutputView({
 
       {/* Sound plan: opens by itself when it needs attention */}
       <details
-        open={isAudioDirectionStale || (audioValidationErrors ?? []).length > 0}
+        open={hasSoundProblem}
         className="rounded-xl border border-slate-200 bg-white"
         data-testid="storyboard-sound"
       >
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">
           Music and sound
           <span className="ml-2 text-xs font-medium text-slate-500">
-            {audio_intentions?.length || resolved_audio_plan
+            {hasSoundProblem
+              ? "Needs attention"
+              : audio_intentions?.length || resolved_audio_plan
               ? getSoundSummary(audio_intentions ?? [])
               : "Not planned yet"}
           </span>

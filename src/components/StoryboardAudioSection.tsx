@@ -40,6 +40,7 @@ import { AudioLibraryBrowser } from "./AudioLibraryBrowser";
 import { AudioPlanRegenerateControls } from "./AudioPlanRegenerateControls";
 import { AudioPreviewPlayer } from "./AudioPreviewPlayer";
 import { AudioRegenerationControls } from "./AudioRegenerationControls";
+import { SoundList } from "./SoundList";
 
 interface StoryboardAudioSectionProps {
   videoId?: string;
@@ -571,14 +572,20 @@ export function StoryboardAudioSection({
     return map;
   }, [hydratedBatch]);
 
-  const grouped = useMemo(
-    () =>
-      groupAudioIntentionsByCategory(
-        activeIntentions,
-        isAudioDirectionStale ? null : resolvedAudioPlan
-      ),
-    [activeIntentions, isAudioDirectionStale, resolvedAudioPlan]
-  );
+  const grouped = useMemo(() => {
+    if (isAudioDirectionStale || !resolvedAudioPlan) {
+      return groupAudioIntentionsByCategory(activeIntentions, null);
+    }
+    // The saved plan still holds sounds removed in the unsaved draft, so leave those out
+    const activeIds = new Set(activeIntentions.map((it) => it.intention_id));
+    const removedIds = new Set(
+      audioIntentions.map((it) => it.intention_id).filter((id) => !activeIds.has(id))
+    );
+    return groupAudioIntentionsByCategory(activeIntentions, {
+      ...resolvedAudioPlan,
+      items: resolvedAudioPlan.items.filter((item) => !removedIds.has(item.intention?.intention_id)),
+    });
+  }, [activeIntentions, audioIntentions, isAudioDirectionStale, resolvedAudioPlan]);
 
   const draftValidationErrors = useMemo(
     () =>
@@ -657,166 +664,23 @@ export function StoryboardAudioSection({
     planDiagnostics.soundDesignDecision
   );
 
-  const unresolvedCount = planDiagnostics.unresolvedCount;
-
   return (
-    <div
-      className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-4"
-      data-testid="storyboard-audio-section"
-    >
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-100">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-bold text-slate-900">
-              Soundtrack &amp; Audio Intentions ({activeIntentions.length})
-            </h3>
-            {isAudioDirectionStale && (
-              <span
-                className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300"
-                data-testid="audio-direction-stale-badge"
-              >
-                audio_direction_stale
-              </span>
-            )}
-            {!isAudioDirectionStale && unresolvedCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                {unresolvedCount} Unresolved (Will Omit Safely)
-              </span>
-            )}
-            {hasUnsavedChanges && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                Unsaved Audio Edits
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Creative sound plan organized by Music, Ambience, and Sound Effects. All optional layers may be left empty for narration-only playback.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setIsLibraryModalOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold transition cursor-pointer"
-            data-testid="browse-audio-library-btn"
-          >
-            Browse Audio Library
-          </button>
-          {canEdit &&
-            AUDIO_ASSET_TYPES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => handleOpenAdd(cat)}
-                disabled={isSaving}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
-                data-testid={`add-audio-${cat}-btn`}
-              >
-                + {AUDIO_CATEGORY_LABELS[cat]}
-              </button>
-            ))}
-        </div>
-      </div>
-
-      {/* Stale Video Bible Audio Direction Banner */}
+    <div className="space-y-4" data-testid="storyboard-audio-section">
       {isAudioDirectionStale && (
         <div
-          className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 space-y-2"
+          className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-xs text-amber-950"
           data-testid="audio-direction-stale-banner"
         >
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
-            <div className="space-y-1">
-              <p className="font-bold text-amber-950">
-                Characters & World Audio Direction Changed — Audio Intentions Require Review or Regeneration
-              </p>
-              <p className="text-amber-900 leading-relaxed">
-                Existing scenes, generated images, camera motion, and voiceover narration were preserved. The previous audio plan is marked stale (<code className="font-mono">audio_direction_stale</code>) and is no longer treated as current, so audio-only remixing/re-selection and stale downloads are blocked until AI audio planning is regenerated.
-              </p>
-              <p className="text-[11px] text-amber-800">
-                Use <strong>Regenerate AI Audio Plan</strong> below to re-author audio intentions while keeping all visuals and narration intact (only <code className="font-mono">render</code> and <code className="font-mono">subtitles</code> will need to update afterward).
-              </p>
-            </div>
-            {onRequestStoryboardRerun && (
-              <button
-                type="button"
-                onClick={onRequestStoryboardRerun}
-                className="shrink-0 px-3 py-1.5 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 font-semibold text-xs cursor-pointer"
-                data-testid="explicit-storyboard-rerun-btn"
-              >
-                Full Storyboard Rerun...
-              </button>
-            )}
-          </div>
+          <p className="font-semibold">This sound plan is out of date. Use “Update sound with AI” below to refresh it.</p>
         </div>
       )}
 
-      {/* Canonical Audio Planning Decision & Diagnostic Summary */}
-      {!isAudioDirectionStale && (
+      {!isAudioDirectionStale && planDiagnostics.hasDegradedFallback && (
         <div
-          className={`rounded-xl border p-3.5 text-xs space-y-2 ${planDiagnostics.panelClass}`}
-          data-testid="storyboard-audio-plan-diagnostics"
+          className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-xs text-amber-950"
+          data-testid="audio-plan-degraded-fallback-alert"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${planDiagnostics.badgeClass}`}
-                data-testid="audio-plan-outcome-badge"
-              >
-                {planDiagnostics.badgeLabel}
-              </span>
-              <span className="font-bold">{planDiagnostics.headline}</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {musicDecisionDisplay && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${musicDecisionDisplay.badgeClass}`}
-                  title={musicDecisionDisplay.description}
-                  data-testid="audio-plan-music-decision-badge"
-                >
-                  Music: {musicDecisionDisplay.label}
-                </span>
-              )}
-              {soundDesignDecisionDisplay && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${soundDesignDecisionDisplay.badgeClass}`}
-                  title={soundDesignDecisionDisplay.description}
-                  data-testid="audio-plan-sound-design-badge"
-                >
-                  Sound Design: {soundDesignDecisionDisplay.label}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <p className="text-[11px] leading-relaxed opacity-90">
-            {planDiagnostics.explanation}
-          </p>
-
-          {planDiagnostics.hasDegradedFallback && (
-            <div
-              className="rounded-lg bg-white/80 border border-rose-200 p-2.5 text-[11px] text-rose-900 space-y-1"
-              data-testid="audio-plan-degraded-fallback-notice"
-            >
-              {planDiagnostics.fallbackReason && (
-                <p>
-                  <strong className="font-semibold">Fallback reason:</strong>{" "}
-                  {planDiagnostics.fallbackReason}
-                </p>
-              )}
-              <p className="text-rose-800">
-                Use <strong>Regenerate AI Audio Plan</strong> below to retry dedicated AI audio planning while keeping scenes, visual beats, images, and voiceover untouched.
-              </p>
-            </div>
-          )}
-
-          {hasUnsavedChanges && (
-            <p className="text-[11px] font-medium text-indigo-800 bg-indigo-50/80 border border-indigo-200 rounded px-2.5 py-1.5">
-              Unsaved intention edits are shown in draft cards below; save your edits or regenerate the AI audio plan to update server resolution and outcome diagnostics.
-            </p>
-          )}
+          <p className="font-semibold">The AI could not finish the sound plan. Use “Update sound with AI” below to try again.</p>
         </div>
       )}
 
@@ -850,7 +714,7 @@ export function StoryboardAudioSection({
           data-testid="unsaved-audio-bar"
         >
           <span className="text-indigo-900 font-medium">
-            You have unsaved audio intention changes. Saving preserves script, images, and voiceover while invalidating only render and subtitles (or use Save &amp; Regenerate Audio below).
+            You have unsaved sound changes. After saving, the finished video and subtitles will need to be made again.
           </span>
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -871,182 +735,300 @@ export function StoryboardAudioSection({
               className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer disabled:opacity-50"
               data-testid="save-audio-intentions-btn"
             >
-              {isSaving ? "Saving..." : "Save Audio Intentions"}
+              {isSaving ? "Saving..." : "Save changes"}
             </button>
           </div>
         </div>
       )}
 
-      {/* Empty Audio Plan State (Explicitly Distinguish Intentional Silence vs Missing Plan vs Empty) */}
-      {activeIntentions.length === 0 &&
-        (!resolvedAudioPlan || resolvedAudioPlan.items.length === 0) &&
-        !isAudioDirectionStale && (
-          <div
-            className={`rounded-xl border border-dashed p-5 text-center space-y-1.5 ${
-              planDiagnostics.isIntentionalSilence
-                ? "border-indigo-300 bg-indigo-50/40"
-                : planDiagnostics.isMissingPlan
-                ? "border-amber-300 bg-amber-50/40"
-                : "border-slate-300 bg-slate-50/70"
-            }`}
-            data-testid="empty-audio-plan"
-          >
-            {planDiagnostics.isIntentionalSilence ? (
-              <>
-                <p className="text-xs font-semibold text-indigo-900">
-                  Intentional Narration-Only Audio Plan
-                </p>
-                <p className="text-[11px] text-indigo-800 max-w-md mx-auto">
-                  This storyboard intentionally chose narration-only playback with zero background music, ambience, or sound effects.
-                </p>
-              </>
-            ) : planDiagnostics.isMissingPlan ? (
-              <>
-                <p className="text-xs font-semibold text-amber-900">
-                  Missing Audio Plan
-                </p>
-                <p className="text-[11px] text-amber-800 max-w-md mx-auto">
-                  No resolved audio plan is attached to this storyboard yet. Run Regenerate AI Audio Plan or add intentions if a soundtrack is desired.
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="text-xs font-semibold text-slate-700">
-                  No Audio Intentions Planned (Narration Only)
-                </p>
-                <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-                  The resolved audio plan currently has 0 items and does not carry an intentional silence decision. Add intentions or regenerate AI audio planning to plan sound layers.
-                </p>
-              </>
-            )}
-          </div>
-        )}
+      {(activeIntentions.length > 0 || draftValidationErrors.length === 0) && (
+        <SoundList
+          grouped={grouped}
+          scenes={scenes}
+          assetsById={hydratedAssetsById}
+          isOutdated={isAudioDirectionStale}
+        />
+      )}
 
-      {/* Categorized Intentions: Music / Ambience / Sound Effects */}
-      <div className="space-y-4">
-        {AUDIO_ASSET_TYPES.map((category) => {
-          const items = grouped[category];
-          return (
-            <div key={category} className="space-y-2" data-testid={`audio-group-${category}`}>
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                  <span>{CATEGORY_ICONS[category]}</span>
-                  <span>
-                    {AUDIO_CATEGORY_LABELS[category]} ({items.length})
+      {videoId && (
+        <AudioPlanRegenerateControls
+          videoId={videoId}
+          steps={steps}
+          isAudioDirectionStale={isAudioDirectionStale}
+          hasUnsavedIntentions={hasUnsavedChanges}
+          onRegenerated={() => setDraftIntentions(null)}
+        />
+      )}
+
+      <details className="rounded-xl border border-slate-200 bg-white" data-testid="storyboard-audio-advanced">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">
+          Edit sounds and see full details
+        </summary>
+        <div className="space-y-4 border-t border-slate-100 p-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsLibraryModalOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold transition cursor-pointer"
+              data-testid="browse-audio-library-btn"
+            >
+              Browse Audio Library
+            </button>
+            {canEdit &&
+              AUDIO_ASSET_TYPES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => handleOpenAdd(cat)}
+                  disabled={isSaving}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                  data-testid={`add-audio-${cat}-btn`}
+                >
+                  + {AUDIO_CATEGORY_LABELS[cat]}
+                </button>
+              ))}
+          </div>
+          {onRequestStoryboardRerun && (
+            <button
+              type="button"
+              onClick={onRequestStoryboardRerun}
+              className="shrink-0 px-3 py-1.5 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 font-semibold text-xs cursor-pointer"
+              data-testid="explicit-storyboard-rerun-btn"
+            >
+              Full Storyboard Rerun...
+            </button>
+          )}
+
+          {/* Canonical Audio Planning Decision & Diagnostic Summary */}
+          {!isAudioDirectionStale && (
+            <div
+              className={`rounded-xl border p-3.5 text-xs space-y-2 ${planDiagnostics.panelClass}`}
+              data-testid="storyboard-audio-plan-diagnostics"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${planDiagnostics.badgeClass}`}
+                    data-testid="audio-plan-outcome-badge"
+                  >
+                    {planDiagnostics.badgeLabel}
                   </span>
-                </h4>
+                  <span className="font-bold">{planDiagnostics.headline}</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {musicDecisionDisplay && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${musicDecisionDisplay.badgeClass}`}
+                      title={musicDecisionDisplay.description}
+                      data-testid="audio-plan-music-decision-badge"
+                    >
+                      Music: {musicDecisionDisplay.label}
+                    </span>
+                  )}
+                  {soundDesignDecisionDisplay && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${soundDesignDecisionDisplay.badgeClass}`}
+                      title={soundDesignDecisionDisplay.description}
+                      data-testid="audio-plan-sound-design-badge"
+                    >
+                      Sound Design: {soundDesignDecisionDisplay.label}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              {items.length === 0 ? (
-                <p className="text-[11px] text-slate-400 italic pl-1">
-                  No {AUDIO_CATEGORY_LABELS[category].toLowerCase()} intentions planned.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {items.map(({ intention, resolved }) => (
-                    <AudioIntentionCard
-                      key={intention.intention_id}
-                      intention={intention}
-                      resolved={resolved}
-                      hydratedAsset={
-                        resolved?.selected_asset_id
-                          ? hydratedAssetsById[resolved.selected_asset_id]
-                          : undefined
-                      }
-                      renderData={renderData}
-                      isRenderStale={isRenderStale}
-                      isAudioDirectionStale={isAudioDirectionStale}
-                      canEdit={
-                        canEdit &&
-                        activeIntentions.some(
-                          (it) => it.intention_id === intention.intention_id
-                        )
-                      }
-                      onEdit={() => handleOpenEdit(intention)}
-                      onRemove={() => handleRemove(intention.intention_id)}
-                    />
-                  ))}
+              <p className="text-[11px] leading-relaxed opacity-90">
+                {planDiagnostics.explanation}
+              </p>
+
+              {planDiagnostics.hasDegradedFallback && (
+                <div
+                  className="rounded-lg bg-white/80 border border-rose-200 p-2.5 text-[11px] text-rose-900 space-y-1"
+                  data-testid="audio-plan-degraded-fallback-notice"
+                >
+                  {planDiagnostics.fallbackReason && (
+                    <p>
+                      <strong className="font-semibold">Fallback reason:</strong>{" "}
+                      {planDiagnostics.fallbackReason}
+                    </p>
+                  )}
+                  <p className="text-rose-800">
+                    Use <strong>Update sound with AI</strong> above to retry dedicated AI audio planning while keeping scenes, visual beats, images, and voiceover untouched.
+                  </p>
                 </div>
               )}
+
+              {hasUnsavedChanges && (
+                <p className="text-[11px] font-medium text-indigo-800 bg-indigo-50/80 border border-indigo-200 rounded px-2.5 py-1.5">
+                  Unsaved intention edits are shown in draft cards below; save your edits or regenerate the AI audio plan to update server resolution and outcome diagnostics.
+                </p>
+              )}
             </div>
-          );
-        })}
-      </div>
+          )}
 
-      {/* Quarantined Stale Resolved Plan Notice */}
-      {isAudioDirectionStale && resolvedAudioPlan && resolvedAudioPlan.items.length > 0 && (
-        <details className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 text-xs">
-          <summary className="cursor-pointer font-semibold text-amber-900 select-none">
-            Outdated Previous Audio Resolution ({resolvedAudioPlan.items.length} items — Stale, Not Current)
-          </summary>
-          <p className="text-[11px] text-amber-800 mt-1.5">
-            This resolution snapshot predates the latest Characters & World audio direction edit and cannot be submitted for audio-only remixing.
-          </p>
-        </details>
-      )}
-
-      {/* Resolved Plan Diagnostics (when current) */}
-      {!isAudioDirectionStale && resolvedAudioPlan && (
-        <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-          <div className="flex flex-wrap items-center gap-3">
-            <span>
-              Resolution Mode: <strong className="font-mono">{resolvedAudioPlan.resolution_mode}</strong>
-            </span>
-            <span>
-              Auto Discovery:{" "}
-              <strong className="font-mono">
-                {resolvedAudioPlan.auto_discovery_enabled ? "enabled" : "disabled"}
-              </strong>
-            </span>
-            {resolvedAudioPlan.resolved_at && (
-              <span>
-                Resolved:{" "}
-                <strong className="font-mono">
-                  {new Date(resolvedAudioPlan.resolved_at).toLocaleTimeString()}
-                </strong>
-              </span>
+          {/* Empty Audio Plan State (Explicitly Distinguish Intentional Silence vs Missing Plan vs Empty) */}
+          {activeIntentions.length === 0 &&
+            (!resolvedAudioPlan || resolvedAudioPlan.items.length === 0) &&
+            !isAudioDirectionStale && (
+              <div
+                className={`rounded-xl border border-dashed p-5 text-center space-y-1.5 ${
+                  planDiagnostics.isIntentionalSilence
+                    ? "border-indigo-300 bg-indigo-50/40"
+                    : planDiagnostics.isMissingPlan
+                    ? "border-amber-300 bg-amber-50/40"
+                    : "border-slate-300 bg-slate-50/70"
+                }`}
+                data-testid="empty-audio-plan"
+              >
+                {planDiagnostics.isIntentionalSilence ? (
+                  <>
+                    <p className="text-xs font-semibold text-indigo-900">
+                      Intentional Narration-Only Audio Plan
+                    </p>
+                    <p className="text-[11px] text-indigo-800 max-w-md mx-auto">
+                      This storyboard intentionally chose narration-only playback with zero background music, ambience, or sound effects.
+                    </p>
+                  </>
+                ) : planDiagnostics.isMissingPlan ? (
+                  <>
+                    <p className="text-xs font-semibold text-amber-900">
+                      Missing Audio Plan
+                    </p>
+                    <p className="text-[11px] text-amber-800 max-w-md mx-auto">
+                      No resolved audio plan is attached to this storyboard yet. Use Update sound with AI or add intentions if a soundtrack is desired.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs font-semibold text-slate-700">
+                      No Audio Intentions Planned (Narration Only)
+                    </p>
+                    <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                      The resolved audio plan currently has 0 items and does not carry an intentional silence decision. Add intentions or regenerate AI audio planning to plan sound layers.
+                    </p>
+                  </>
+                )}
+              </div>
             )}
-          </div>
-          <span className="text-[10px] text-slate-500">
-            Local verified library selection ·{" "}
-            <Link
-              href="/audio-library"
-              className="text-indigo-600 hover:text-indigo-800 underline"
-            >
-              Open full library
-            </Link>
-          </span>
-        </div>
-      )}
 
-      {/* Dedicated AI Audio Plan Regeneration + Audio-Only Remux Controls */}
-      {videoId && (
-        <div className="space-y-3">
-          <AudioPlanRegenerateControls
-            videoId={videoId}
-            steps={steps}
-            isAudioDirectionStale={isAudioDirectionStale}
-            hasUnsavedIntentions={hasUnsavedChanges}
-            onRegenerated={() => setDraftIntentions(null)}
-          />
-          <AudioRegenerationControls
-            videoId={videoId}
-            steps={steps}
-            hasUnsavedIntentions={hasUnsavedChanges}
-            draftIntentions={draftIntentions ?? undefined}
-            isAudioDirectionStale={isAudioDirectionStale}
-            isStoryboardInvalid={isStoryboardInvalid}
-            hasValidationErrors={draftValidationErrors.length > 0}
-            onRegenerated={(updatedVideo, mode) => {
-              if (mode === "update_intentions") {
-                setDraftIntentions(null);
-              }
-              onAudioRegenerated?.(updatedVideo, mode);
-            }}
-            onTriggerStandardRender={onTriggerStandardRender}
-          />
+          {/* Categorized Intentions: Music / Ambience / Sound Effects */}
+          <div className="space-y-4">
+            {AUDIO_ASSET_TYPES.map((category) => {
+              const items = grouped[category];
+              return (
+                <div key={category} className="space-y-2" data-testid={`audio-group-${category}`}>
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                      <span>{CATEGORY_ICONS[category]}</span>
+                      <span>
+                        {AUDIO_CATEGORY_LABELS[category]} ({items.length})
+                      </span>
+                    </h4>
+                  </div>
+
+                  {items.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 italic pl-1">
+                      No {AUDIO_CATEGORY_LABELS[category].toLowerCase()} intentions planned.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {items.map(({ intention, resolved }) => (
+                        <AudioIntentionCard
+                          key={intention.intention_id}
+                          intention={intention}
+                          resolved={resolved}
+                          hydratedAsset={
+                            resolved?.selected_asset_id
+                              ? hydratedAssetsById[resolved.selected_asset_id]
+                              : undefined
+                          }
+                          renderData={renderData}
+                          isRenderStale={isRenderStale}
+                          isAudioDirectionStale={isAudioDirectionStale}
+                          canEdit={
+                            canEdit &&
+                            activeIntentions.some(
+                              (it) => it.intention_id === intention.intention_id
+                            )
+                          }
+                          onEdit={() => handleOpenEdit(intention)}
+                          onRemove={() => handleRemove(intention.intention_id)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Quarantined Stale Resolved Plan Notice */}
+          {isAudioDirectionStale && resolvedAudioPlan && resolvedAudioPlan.items.length > 0 && (
+            <details className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 text-xs">
+              <summary className="cursor-pointer font-semibold text-amber-900 select-none">
+                Outdated Previous Audio Resolution ({resolvedAudioPlan.items.length} items — Stale, Not Current)
+              </summary>
+              <p className="text-[11px] text-amber-800 mt-1.5">
+                This resolution snapshot predates the latest Characters & World audio direction edit and cannot be submitted for audio-only remixing.
+              </p>
+            </details>
+          )}
+
+          {/* Resolved Plan Diagnostics (when current) */}
+          {!isAudioDirectionStale && resolvedAudioPlan && (
+            <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  Resolution Mode: <strong className="font-mono">{resolvedAudioPlan.resolution_mode}</strong>
+                </span>
+                <span>
+                  Auto Discovery:{" "}
+                  <strong className="font-mono">
+                    {resolvedAudioPlan.auto_discovery_enabled ? "enabled" : "disabled"}
+                  </strong>
+                </span>
+                {resolvedAudioPlan.resolved_at && (
+                  <span>
+                    Resolved:{" "}
+                    <strong className="font-mono">
+                      {new Date(resolvedAudioPlan.resolved_at).toLocaleTimeString()}
+                    </strong>
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] text-slate-500">
+                Local verified library selection ·{" "}
+                <Link
+                  href="/audio-library"
+                  className="text-indigo-600 hover:text-indigo-800 underline"
+                >
+                  Open full library
+                </Link>
+              </span>
+            </div>
+          )}
+
+          {videoId && (
+            <AudioRegenerationControls
+              videoId={videoId}
+              steps={steps}
+              hasUnsavedIntentions={hasUnsavedChanges}
+              draftIntentions={draftIntentions ?? undefined}
+              isAudioDirectionStale={isAudioDirectionStale}
+              isStoryboardInvalid={isStoryboardInvalid}
+              hasValidationErrors={draftValidationErrors.length > 0}
+              onRegenerated={(updatedVideo, mode) => {
+                if (mode === "update_intentions") {
+                  setDraftIntentions(null);
+                }
+                onAudioRegenerated?.(updatedVideo, mode);
+              }}
+              onTriggerStandardRender={onTriggerStandardRender}
+            />
+          )}
         </div>
-      )}
+      </details>
 
       {/* Read-Only Audio Library Browser Modal */}
       {isLibraryModalOpen && (

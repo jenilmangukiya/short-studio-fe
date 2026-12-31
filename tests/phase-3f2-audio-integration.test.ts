@@ -667,7 +667,7 @@ test("Phase 3F.2 — Source integrity: Navigation, Audio Library Browser, Previe
   const planControls = read("src/components/AudioPlanRegenerateControls.tsx");
   assert.match(planControls, /api\.videos\.regenerateAudioPlan/);
   assert.match(planControls, /_pending_audio_plan_regeneration/);
-  assert.match(planControls, /Regenerate AI Audio Plan/);
+  assert.match(planControls, /Update sound with AI/);
 
   const renderSummary = read("src/components/RenderAudioSummary.tsx");
   assert.match(renderSummary, /resolved_count/);
