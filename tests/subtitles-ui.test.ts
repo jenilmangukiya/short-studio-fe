@@ -22,6 +22,7 @@ test("rerunning subtitles does not offer instructions the step ignores", () => {
 
 test("style samples use everyday names and the first spoken words", () => {
   assert.equal(getSubtitleStyleLabel("remotion_neon", "Remotion Neon"), "Neon");
+  assert.equal(getSubtitleStyleLabel("big_story", "Big Story"), "Big Story");
   assert.equal(getSubtitleStyleLabel("new_style", "New Style"), "New Style");
   const segments = [{ text: " " }, { text: "How did one volcano" }] as unknown as Parameters<typeof getSubtitleSampleWords>[0];
   assert.deepEqual(getSubtitleSampleWords(segments), ["How", "did", "one"]);

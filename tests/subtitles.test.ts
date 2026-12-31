@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   getChunkSizes,
   chunkWords,
@@ -204,3 +205,32 @@ test("handles edge cases: null, undefined, empty segments, negative time", () =>
   assert.deepEqual(findActiveSubtitle([], 5), { chunk: null, activeWordIndex: -1 });
 });
 
+test("caption grouping matches the shared cases used by the final video", () => {
+  const cases = JSON.parse(readFileSync(new URL("./fixtures/caption_grouping.json", import.meta.url), "utf8")) as {
+    name: string;
+    style: string;
+    total: number;
+    scenes: [string, number, number][][];
+    expected: [string, number, number][];
+  }[];
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+
+  for (const { name, style, total, scenes, expected } of cases) {
+    const chunks = buildAllChunks({
+      style,
+      total_duration_seconds: total,
+      segments: scenes.map((words, i) => ({
+        index: i + 1,
+        text: words.map(([text]) => text).join(" "),
+        start: words[0][1],
+        end: words[words.length - 1][2],
+        words: words.map(([text, start, end]) => ({ text, start, end })),
+      })),
+    });
+    assert.deepEqual(
+      chunks.map((c) => [c.words.map((w) => w.text).join(" "), round(c.start), round(c.end)]),
+      expected,
+      name
+    );
+  }
+});

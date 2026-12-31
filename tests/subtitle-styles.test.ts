@@ -21,6 +21,7 @@ test("2. resolveSubtitleStyleId: resolves valid styles and safely falls back for
   assert.equal(resolveSubtitleStyleId("clean_cinematic"), "clean_cinematic");
   assert.equal(resolveSubtitleStyleId("remotion_neon"), "remotion_neon");
   assert.equal(resolveSubtitleStyleId("dynamic_highlight"), "dynamic_highlight");
+  assert.equal(resolveSubtitleStyleId("big_story"), "big_story");
 
   // Trimming and case-insensitivity
   assert.equal(resolveSubtitleStyleId("  clean_cinematic  "), "clean_cinematic");
@@ -127,6 +128,16 @@ test("6. Dynamic Highlight changes active color and shadow without resizing", ()
   assert.equal(inactiveStyle.textStroke, "3px #000000");
   assert.equal(inactiveStyle.paintOrder, "stroke fill");
   assert.ok(inactiveStyle.textShadow?.includes("rgba(0, 0, 0, 0.95)"));
+});
+
+test("6b. Big Story keeps every word the same size and letter case", () => {
+  const active = getSubtitleWordStyle("big_story", true);
+  const inactive = getSubtitleWordStyle("big_story", false);
+  assert.equal(active.color, "#FFE600");
+  assert.equal(inactive.color, "#FFFFFF");
+  assert.deepEqual({ ...active, color: "" }, { ...inactive, color: "" });
+  assert.equal(active.textTransform, "none");
+  assert.match(active.fontFamily ?? "", /Arial Black/);
 });
 
 test("7. Active-word styling resets correctly across words", () => {
@@ -393,12 +404,18 @@ test("13. Subtitle style selector data display: all API-provided styles are repr
       description: "Bold uppercase captions with a vibrant yellow active-word highlight.",
       is_default: false,
     },
+    {
+      id: "big_story",
+      name: "Big Story",
+      description: "Large bold captions with a black outline and a yellow spoken word. No box.",
+      is_default: false,
+    },
   ];
 
-  // Verify all 3 styles are present and identifiable
-  assert.equal(styles.length, 3);
+  // Verify all 4 styles are present and identifiable
+  assert.equal(styles.length, 4);
   const ids = styles.map((s) => s.id);
-  assert.deepEqual(ids, ["clean_cinematic", "remotion_neon", "dynamic_highlight"]);
+  assert.deepEqual(ids, ["clean_cinematic", "remotion_neon", "dynamic_highlight", "big_story"]);
 
   // Verify default marking
   const defaultStyle = styles.find((s) => s.is_default);

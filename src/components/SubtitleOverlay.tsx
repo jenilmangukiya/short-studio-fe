@@ -5,6 +5,7 @@ import type { SubtitleData, SubtitleStyleId } from "@/lib/types";
 import {
   buildAllChunks,
   findActiveSubtitle,
+  getSubtitleWordStyle,
   resolveSubtitleStyleId,
   type ActiveSubtitleState,
 } from "@/lib/subtitles";
@@ -29,8 +30,11 @@ export function SubtitleOverlay({
 
   const resolvedStyleId = resolveSubtitleStyleId(styleId ?? subtitles?.style);
 
-  // Pre-calculate chunks of 3-5 words across all segments
-  const chunks = useMemo(() => buildAllChunks(subtitles), [subtitles]);
+  // Each style has its own caption length
+  const chunks = useMemo(
+    () => buildAllChunks(subtitles, resolvedStyleId),
+    [subtitles, resolvedStyleId]
+  );
 
   const rafIdRef = useRef<number | null>(null);
 
@@ -202,7 +206,47 @@ export function SubtitleOverlay({
     );
   }
 
-  // 3. Clean Cinematic (Default): Stable typography with an active-word color highlight
+  // 3. Big Story: large outlined words without a box. Sizes follow the video width, so the
+  // preview matches the final video: text 85px, side margins 60px, bottom 500px on 1080x1920.
+  if (resolvedStyleId === "big_story") {
+    return (
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-[26%] z-10 select-none"
+        style={{ containerType: "inline-size" }}
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="subtitle-overlay"
+        data-style="big_story"
+      >
+        <p className="text-center" style={{ fontSize: "7.88cqw", lineHeight: 1.41, padding: "0 5.56cqw" }}>
+          {chunk.words.map((word, idx) => {
+            const isActive = idx === activeWordIndex;
+            const look = getSubtitleWordStyle(resolvedStyleId, isActive);
+            return (
+              <span
+                key={`${chunk.id}-w-${idx}`}
+                data-testid={`subtitle-word-${idx}`}
+                data-active={isActive ? "true" : "false"}
+                style={{
+                  color: look.color,
+                  fontFamily: look.fontFamily,
+                  fontWeight: look.fontWeight,
+                  WebkitTextStroke: look.textStroke,
+                  paintOrder: look.paintOrder,
+                  textShadow: look.textShadow,
+                }}
+              >
+                {idx > 0 ? " " : ""}
+                {word.text}
+              </span>
+            );
+          })}
+        </p>
+      </div>
+    );
+  }
+
+  // 4. Clean Cinematic (Default): Stable typography with an active-word color highlight
   return (
     <div
       className="pointer-events-none absolute inset-x-0 bottom-[18%] z-10 flex items-center justify-center px-4 select-none"

@@ -157,6 +157,7 @@ export type SubtitleStyleId =
   | "clean_cinematic"
   | "remotion_neon"
   | "dynamic_highlight"
+  | "big_story"
   | (string & {});
 
 export interface SubtitleStyleOut {

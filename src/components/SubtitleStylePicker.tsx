@@ -52,11 +52,12 @@ export function SubtitleStylePicker({
   });
 
   return (
-    <div className="grid grid-cols-3 gap-3" data-testid="styles-grid">
+    <div className="grid grid-cols-2 gap-3" data-testid="styles-grid">
       {styles.map((style) => {
         const styleId = style.id as SubtitleStyleId;
         const isSelected = styleId === selectedId;
         const isApplied = styleId === appliedId;
+        const isBig = styleId === "big_story";
 
         return (
           <button
@@ -87,20 +88,23 @@ export function SubtitleStylePicker({
                   ✓
                 </span>
               )}
-              <span className="mx-2 mb-[14%] flex flex-wrap items-center justify-center gap-x-1.5 rounded-xl bg-black/65 px-2.5 py-1.5 leading-tight">
+              <span
+                className={`mx-2 mb-[14%] flex flex-wrap items-center justify-center leading-tight ${
+                  isBig ? "gap-x-2 text-2xl" : "gap-x-1.5 rounded-xl bg-black/65 px-2.5 py-1.5 text-base"
+                }`}
+              >
                 {words.map((word, idx) => {
                   const look = getSubtitleWordStyle(styleId, idx === activeWord);
                   return (
                     <span
                       key={idx}
-                      className="text-base"
                       style={{
                         color: look.color,
                         fontFamily: look.fontFamily,
                         fontWeight: look.fontWeight,
                         textTransform: look.textTransform,
                         textShadow: look.textShadow,
-                        WebkitTextStroke: look.textStroke ? "1px #000000" : undefined,
+                        WebkitTextStroke: isBig ? look.textStroke : look.textStroke && "1px #000000",
                         paintOrder: look.paintOrder,
                         transition: "color 120ms linear",
                       }}

@@ -220,8 +220,8 @@ export function SubtitlesOutputView({
           </div>
 
           {isStylesLoading && (
-            <div className="grid grid-cols-3 gap-3" data-testid="styles-loading-skeleton">
-              {[1, 2, 3].map((i) => (
+            <div className="grid grid-cols-2 gap-3" data-testid="styles-loading-skeleton">
+              {[1, 2, 3, 4].map((i) => (
                 <div key={i} className="aspect-[3/4] rounded-2xl bg-slate-200 animate-pulse" />
               ))}
             </div>
