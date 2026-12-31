@@ -4,16 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AuthGuard } from "@/components/AuthGuard";
 import { api, formatErrorMessage } from "@/lib/api";
+import { VOICE_GROUPS } from "@/lib/channel-voice";
 
 const MAX_CHARACTERS = 20_000;
 const DEFAULT_VOICE = "am_adam";
 const DEFAULT_SPEED = 0.94;
-const VOICE_GROUPS = [
-  { label: "American English · Female", voices: ["af_alloy", "af_aoede", "af_bella", "af_heart", "af_jessica", "af_kore", "af_nicole", "af_nova", "af_river", "af_sarah", "af_sky"] },
-  { label: "American English · Male", voices: ["am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam", "am_michael", "am_onyx", "am_puck", "am_santa"] },
-  { label: "British English · Female", voices: ["bf_alice", "bf_emma", "bf_isabella", "bf_lily"] },
-  { label: "British English · Male", voices: ["bm_daniel", "bm_fable", "bm_george", "bm_lewis"] },
-];
 
 export default function StoryToSpeechPage() {
   const [text, setText] = useState("");

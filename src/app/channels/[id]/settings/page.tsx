@@ -6,6 +6,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AuthGuard } from "@/components/AuthGuard";
 import { api, formatErrorMessage } from "@/lib/api";
 import {
+  getChannelVoice,
+  getChannelVoiceSpeed,
+  saveChannelVoice,
+  VOICE_GROUPS,
+} from "@/lib/channel-voice";
+import {
   getChannelVisualStyle,
   MAX_VISUAL_STYLE_LENGTH,
   VISUAL_STYLE_WARNING_THRESHOLD,
@@ -16,7 +22,7 @@ interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-type TabKey = "visual-style" | "general" | "voice-audio" | "subtitles";
+type TabKey = "visual-style" | "general" | "voice-audio";
 
 const STYLE_PRESETS = [
   {
@@ -45,6 +51,18 @@ const STYLE_PRESETS = [
       "1970s vintage 16mm film stock, warm muted tones, subtle film grain, soft vignette, nostalgic retro documentary aesthetic",
   },
 ];
+
+const SPEED_OPTIONS = [
+  { value: 1, label: "Normal (1.0x)", desc: "Clear and balanced" },
+  { value: 1.1, label: "Lively (1.1x)", desc: "A little faster" },
+  { value: 1.2, label: "Fast (1.2x)", desc: "Quick and punchy" },
+];
+
+/** "am_adam" -> "Adam" */
+function voiceLabel(voiceId: string): string {
+  const name = voiceId.replace(/^[a-z]{2}_/, "");
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
 
 export default function ChannelSettingsPage({ params }: PageProps) {
   return (
@@ -241,13 +259,50 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
   };
 
   // --- Voice & Audio State ---
-  const [pacing, setPacing] = useState("1.0x");
-  const [voiceTone, setVoiceTone] = useState("engaging");
+  const savedVoice = getChannelVoice(channel?.settings);
+  const savedSpeed = getChannelVoiceSpeed(channel?.settings);
+  const [voiceDraft, setVoiceDraft] = useState<string | null>(null);
+  const [speedDraft, setSpeedDraft] = useState<number | null>(null);
+  const [isSavingAudio, setIsSavingAudio] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
   const [audioSuccess, setAudioSuccess] = useState<string | null>(null);
 
-  // --- Subtitles State ---
-  const [defaultSubtitleStyle, setDefaultSubtitleStyle] = useState("clean_cinematic");
-  const [subtitlesSuccess, setSubtitlesSuccess] = useState<string | null>(null);
+  const currentVoice = voiceDraft ?? savedVoice;
+  const currentSpeed = speedDraft ?? savedSpeed;
+  const isAudioDirty = currentVoice !== savedVoice || currentSpeed !== savedSpeed;
+  const isKnownVoice = VOICE_GROUPS.some((group) => group.voices.includes(savedVoice));
+  const speedOptions = SPEED_OPTIONS.some((opt) => opt.value === savedSpeed)
+    ? SPEED_OPTIONS
+    : [...SPEED_OPTIONS, { value: savedSpeed, label: `Custom (${savedSpeed}x)`, desc: "Your saved speed" }];
+
+  const handleSaveAudio = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAudioDirty || isSavingAudio) return;
+
+    setAudioError(null);
+    setAudioSuccess(null);
+    setIsSavingAudio(true);
+
+    try {
+      const updated = await saveChannelVoice(channelId, {
+        voice: currentVoice !== savedVoice ? currentVoice : undefined,
+        speed: currentSpeed !== savedSpeed ? currentSpeed : undefined,
+      });
+      queryClient.setQueryData(["channel", channelId], updated);
+      setVoiceDraft(null);
+      setSpeedDraft(null);
+      setAudioSuccess("Voice settings saved.");
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["channel", channelId] }),
+        queryClient.invalidateQueries({ queryKey: ["channels"] }),
+      ]);
+    } catch (err) {
+      setAudioError(formatErrorMessage(err));
+    } finally {
+      setIsSavingAudio(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -322,7 +377,7 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              Manage channel settings, default visual styling, audio pacing, and video generation defaults.
+              Set the look, details and voice for this channel.
             </p>
           </div>
         </div>
@@ -377,19 +432,6 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
           >
             <span>🎙️</span>
             <span>Voice & Audio</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("subtitles")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition cursor-pointer shrink-0 ${
-              activeTab === "subtitles"
-                ? "bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs"
-                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-            }`}
-          >
-            <span>📝</span>
-            <span>Subtitles & Captions</span>
           </button>
         </div>
 
@@ -698,9 +740,22 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
             <div className="pb-4 border-b border-slate-100">
               <h2 className="text-lg font-bold text-slate-900">Voice & Audio Settings</h2>
               <p className="text-xs text-slate-500 mt-1">
-                Configure default voiceover pacing, tone, and sound mastering for videos in this channel.
+                Choose the voice and speed for this channel. Used the next time a script or voiceover is made.
               </p>
             </div>
+
+            {audioError && (
+              <div role="alert" className="rounded-lg bg-red-50 border border-red-200 p-4 text-xs text-red-700 flex items-start justify-between gap-2">
+                <span>{audioError}</span>
+                <button
+                  type="button"
+                  onClick={() => setAudioError(null)}
+                  className="text-red-400 hover:text-red-600 font-bold cursor-pointer"
+                >
+                  &times;
+                </button>
+              </div>
+            )}
 
             {audioSuccess && (
               <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-xs text-emerald-800 flex items-start justify-between gap-2">
@@ -715,23 +770,58 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
               </div>
             )}
 
-            <div className="space-y-5 max-w-xl">
+            <form onSubmit={handleSaveAudio} className="space-y-5 max-w-xl">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
-                  Default Speech Pacing
+                <label
+                  htmlFor="channel-voice"
+                  className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2"
+                >
+                  Voice
                 </label>
+                <select
+                  id="channel-voice"
+                  value={currentVoice}
+                  disabled={isSavingAudio}
+                  onChange={(e) => {
+                    setVoiceDraft(e.target.value);
+                    setAudioSuccess(null);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-900 bg-white"
+                >
+                  <option value="">Automatic</option>
+                  {savedVoice && !isKnownVoice && <option value={savedVoice}>{savedVoice}</option>}
+                  {VOICE_GROUPS.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.voices.map((voiceId) => (
+                        <option key={voiceId} value={voiceId}>
+                          {voiceLabel(voiceId)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              <div role="group" aria-labelledby="channel-speed-label">
+                <p
+                  id="channel-speed-label"
+                  className="text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2"
+                >
+                  Speed
+                </p>
                 <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { id: "1.0x", label: "Normal (1.0x)", desc: "Clear & balanced" },
-                    { id: "1.1x", label: "Dynamic (1.1x)", desc: "Engaging & lively" },
-                    { id: "1.2x", label: "Fast (1.2x)", desc: "High retention shorts" },
-                  ].map((opt) => (
+                  {speedOptions.map((opt) => (
                     <button
-                      key={opt.id}
+                      key={opt.value}
                       type="button"
-                      onClick={() => setPacing(opt.id)}
+                      aria-pressed={currentSpeed === opt.value}
+                      disabled={isSavingAudio}
+                      onClick={() => {
+                        setSpeedDraft(opt.value);
+                        setAudioSuccess(null);
+                      }}
                       className={`p-3 rounded-lg border text-left transition cursor-pointer ${
-                        pacing === opt.id
+                        currentSpeed === opt.value
                           ? "border-indigo-600 bg-indigo-50/50 text-indigo-900 ring-1 ring-indigo-600"
                           : "border-slate-200 hover:bg-slate-50 text-slate-700"
                       }`}
@@ -741,22 +831,6 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
                     </button>
                   ))}
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
-                  Voice Tone Profile
-                </label>
-                <select
-                  value={voiceTone}
-                  onChange={(e) => setVoiceTone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-900 bg-white"
-                >
-                  <option value="engaging">Conversational & Engaging (General audience)</option>
-                  <option value="authoritative">Authoritative & Educational (Documentaries, Science)</option>
-                  <option value="dramatic">Dramatic & Suspenseful (Stories, Mysteries)</option>
-                  <option value="enthusiastic">Enthusiastic & High-Energy (Hype, Gaming)</option>
-                </select>
               </div>
 
               <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 text-xs text-slate-600 space-y-1">
@@ -769,110 +843,14 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
 
               <div className="pt-2">
                 <button
-                  type="button"
-                  onClick={() => setAudioSuccess("Voice & audio preferences saved.")}
-                  className="px-5 py-2.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-xs cursor-pointer"
+                  type="submit"
+                  disabled={!isAudioDirty || isSavingAudio}
+                  className="px-5 py-2.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition disabled:opacity-40 disabled:cursor-not-allowed shadow-xs cursor-pointer"
                 >
-                  Save Audio Preferences
+                  {isSavingAudio ? "Saving..." : "Save Voice Settings"}
                 </button>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* --- Tab 4: Subtitles & Captions --- */}
-        {activeTab === "subtitles" && (
-          <div className="bg-white rounded-xl border border-slate-200 p-6 md:p-8 shadow-xs space-y-6">
-            <div className="pb-4 border-b border-slate-100">
-              <h2 className="text-lg font-bold text-slate-900">Subtitles & Captions Defaults</h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Set default subtitle styles, formatting, and positioning for this channel&apos;s short videos.
-              </p>
-            </div>
-
-            {subtitlesSuccess && (
-              <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-xs text-emerald-800 flex items-start justify-between gap-2">
-                <span>✓ {subtitlesSuccess}</span>
-                <button
-                  type="button"
-                  onClick={() => setSubtitlesSuccess(null)}
-                  className="text-emerald-500 hover:text-emerald-700 font-bold cursor-pointer"
-                >
-                  &times;
-                </button>
-              </div>
-            )}
-
-            <div className="space-y-5 max-w-xl">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
-                  Default Subtitle Style Preset
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {[
-                    {
-                      id: "clean_cinematic",
-                      name: "Clean Cinematic",
-                      desc: "Classic white text with subtle drop shadow",
-                    },
-                    {
-                      id: "remotion_neon",
-                      name: "Remotion Neon",
-                      desc: "Bold font with electric cyan active highlight",
-                    },
-                    {
-                      id: "dynamic_highlight",
-                      name: "Dynamic Highlight",
-                      desc: "Uppercase punchy text with yellow active word scale",
-                    },
-                  ].map((style) => (
-                    <button
-                      key={style.id}
-                      type="button"
-                      onClick={() => setDefaultSubtitleStyle(style.id)}
-                      className={`p-3.5 rounded-lg border text-left transition cursor-pointer ${
-                        defaultSubtitleStyle === style.id
-                          ? "border-indigo-600 bg-indigo-50/50 text-indigo-900 ring-1 ring-indigo-600"
-                          : "border-slate-200 hover:bg-slate-50 text-slate-700"
-                      }`}
-                    >
-                      <div className="text-xs font-semibold">{style.name}</div>
-                      <div className="text-[11px] text-slate-500 mt-1">{style.desc}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
-                  Default Chunking Strategy
-                </label>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-medium text-slate-700">3-5 words per chunk</span>
-                  <span className="text-[11px] text-slate-400">
-                    (Optimized for rapid mobile short-form readability)
-                  </span>
-                </div>
-              </div>
-
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 text-xs text-slate-600 space-y-1">
-                <p className="font-semibold text-slate-800">Video-level overrides:</p>
-                <p>
-                  You can also preview and change subtitle styles dynamically on any individual video&apos;s detail page
-                  before or after rendering.
-                </p>
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => setSubtitlesSuccess("Subtitle style preferences saved.")}
-                  className="px-5 py-2.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-xs cursor-pointer"
-                >
-                  Save Subtitle Preferences
-                </button>
-              </div>
-            </div>
+            </form>
           </div>
         )}
       </div>
