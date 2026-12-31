@@ -396,6 +396,8 @@ export function StepDetailPanel({
                     ? "Read through the scenes. Do the words and pictures match your story? Approve to continue, or use Rerun Step to tell the AI what to change."
                     : isImages
                     ? "Do the images look right? Approve to continue, or use Edit Image on any image you want to change."
+                    : isVoiceover
+                    ? "Listen to the voice. Does it sound right? Approve to continue. To change the words, rerun the Creative step."
                     : "This step has finished generating and is ready for your review. You can make inline edits below or approve to proceed."}
                 </span>
               </div>

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { StepStatus, StoryboardScene, VoiceoverItem, VoiceoverMeta } from "@/lib/types";
+import { formatClock, getVoiceoverSummary } from "@/lib/voiceover-ui";
 import { NarrationAudioPlayer, type NarrationSeekRequest } from "./AuthenticatedAudio";
 import { CollapsibleJson } from "./CollapsibleJson";
 
@@ -209,8 +210,8 @@ export function VoiceoverOutputView({
   if (!parsed || (parsed.items.length === 0 && !parsed.audio_file && !isRunning)) {
     return (
       <div className="space-y-4">
-        <p className="text-xs text-slate-500 italic">No continuous narration audio available yet.</p>
-        <CollapsibleJson data={output} mock={isMock} defaultOpen={false} label="Raw voiceover payload" />
+        <p className="text-sm text-slate-600">No voiceover yet.</p>
+        <CollapsibleJson data={output} mock={isMock} defaultOpen={false} label="Technical details" />
       </div>
     );
   }
@@ -227,7 +228,6 @@ export function VoiceoverOutputView({
     duration_seconds: number;
     timing_type: string;
     status: string;
-    reused: boolean;
   }
 
   const displayScenes = Array.from({ length: scenesCount }, (_, i) => i + 1).reduce<
@@ -250,7 +250,6 @@ export function VoiceoverOutputView({
       duration_seconds: dur,
       timing_type: voItem?.timing_type || "estimated",
       status: voItem?.status || (isRunning ? "pending" : "ok"),
-      reused: voItem?.reused || false,
     });
     return acc;
   }, []);
@@ -270,10 +269,8 @@ export function VoiceoverOutputView({
     Boolean(parsed.meta?.scenes_reused && parsed.meta.scenes_reused > 0) ||
     (okItems.length > 0 && okItems.every((it) => it.reused));
 
-  const voiceName = parsed.meta?.voice || "am_adam";
-  const speed = parsed.meta?.speed ? `${parsed.meta.speed}x` : "1.0x";
-  const provider = parsed.meta?.provider || (isMock ? "mock" : "kokoro");
-  const model = parsed.meta?.model || (isMock ? "Mock TTS" : "kokoro-82m");
+  const failedCount = items.filter((it) => it.status === "failed").length;
+  const summary = getVoiceoverSummary(parsed.meta?.voice, isRunning ? 0 : totalDuration, parsed.meta?.speed);
   const versionKey = `${finishedAt || "v0"}:${parsed.total_duration_seconds}`;
 
   const handleJumpToScene = (startTime: number, endTime: number) => {
@@ -287,50 +284,17 @@ export function VoiceoverOutputView({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Stale Warning Banner */}
-      {isStale && (
-        <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-900 flex items-start gap-3">
-          <span className="text-lg">⏳</span>
-          <div>
-            <p className="font-bold text-amber-950">Voiceover Output Outdated</p>
-            <p className="mt-0.5 text-amber-900">
-              An earlier step was modified. Continuous narration audio will be regenerated when you advance the pipeline.
+    <div className="space-y-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">🎙️ Your voiceover</h3>
+          {(summary || parsed.mock) && (
+            <p className="mt-0.5 text-sm text-slate-600">
+              {[summary, parsed.mock && "Test audio"].filter(Boolean).join(" • ")}
             </p>
-          </div>
-        </div>
-      )}
-
-      {/* Telemetry & Continuous Narration Player Card */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="text-xl">🎙️</span>
-              <h3 className="text-base font-bold text-slate-900">
-                Continuous Voiceover Narration
-              </h3>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase tracking-wider">
-                Single Track WAV
-              </span>
-              {isReused && !isRunning && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wider">
-                  Cached
-                </span>
-              )}
-              {parsed.mock && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 uppercase tracking-wider">
-                  Mock Audio
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500">
-              Synthesized as one seamless continuous narration track with scene timing mapping for video rendering and forced-aligned subtitles.
-            </p>
-          </div>
+          )}
         </div>
 
-        {/* Canonical Continuous Narration Player */}
         <NarrationAudioPlayer
           videoId={videoId}
           audioHash={parsed.audio_hash}
@@ -349,150 +313,103 @@ export function VoiceoverOutputView({
             setIsAudioPlaying(false);
           }}
         />
-
-        {/* Telemetry Chips */}
-        <div className="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
-              Total Duration
-            </span>
-            <span className="text-sm font-bold text-indigo-600">
-              {totalDuration > 0 ? `${totalDuration.toFixed(1)}s` : "—"}
-            </span>
-          </div>
-
-          <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
-              Voice & Speed
-            </span>
-            <span className="font-semibold text-slate-800 truncate block">
-              {voiceName} ({speed})
-            </span>
-          </div>
-
-          <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
-              Provider / Model
-            </span>
-            <span className="font-semibold text-slate-800 truncate block capitalize">
-              {provider} ({model})
-            </span>
-          </div>
-
-          <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
-              Scenes Mapped
-            </span>
-            <span className="font-semibold text-emerald-600">
-              {okItems.length} of {scenesCount}
-            </span>
-          </div>
-        </div>
       </div>
 
-      {/* Warnings Banner if any */}
-      {parsed.warnings && parsed.warnings.length > 0 && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 space-y-1">
-          <span className="font-bold flex items-center gap-1.5 text-amber-950">
-            <span>⚠️</span> Soft-Check Warnings:
-          </span>
-          <ul className="list-disc pl-5 space-y-0.5">
+      {failedCount > 0 && !isRunning && !isStale && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+          The voice could not be made for {failedCount} {failedCount === 1 ? "scene" : "scenes"}. Use Rerun Step to try again.
+        </p>
+      )}
+
+      {parsed.warnings.length > 0 && (
+        <details className="rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+          <summary className="cursor-pointer px-4 py-2.5 font-semibold">
+            ⚠️ {parsed.warnings.length} {parsed.warnings.length === 1 ? "warning" : "warnings"}
+          </summary>
+          <ul className="list-disc list-inside space-y-1 px-4 pb-3">
             {parsed.warnings.map((w, idx) => (
               <li key={idx}>{w}</li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
 
-      {/* Scene-by-Scene Narration & Timing Windows */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between text-xs font-semibold text-slate-500 uppercase tracking-wider px-1">
-          <span>Scene Narration & Timing Map ({displayScenes.length})</span>
-          <span>Continuous Track Window</span>
-        </div>
+      {displayScenes.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <h3 className="px-4 pt-4 pb-2 text-sm font-bold text-slate-900">What the voice says</h3>
+          <ul className="divide-y divide-slate-100" data-testid="voiceover-scenes">
+            {displayScenes.map((scene) => {
+              const isActive =
+                isAudioPlaying && playbackTime >= scene.start_time && playbackTime < scene.end_time;
+              const canPlay = hasAudioFile && !isRunning && !isStale && scene.duration_seconds > 0;
 
-        {displayScenes.map((scene) => {
-          const isCurrentSceneActive =
-            isAudioPlaying &&
-            playbackTime >= scene.start_time &&
-            playbackTime < scene.end_time;
-
-          return (
-            <div
-              key={scene.index}
-              className={`rounded-xl border p-4 bg-white shadow-2xs transition duration-150 ${
-                isCurrentSceneActive
-                  ? "border-indigo-500 ring-2 ring-indigo-100 bg-indigo-50/20"
-                  : "border-slate-200 hover:border-slate-300"
-              }`}
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                {/* Scene Info & Narration */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
-                      {scene.index}
-                    </span>
-                    <span className="text-xs font-semibold text-slate-700">
-                      Scene {scene.index}
-                    </span>
-                    {scene.duration_seconds > 0 && (
-                      <span className="text-[11px] font-mono font-medium text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">
-                        {scene.start_time.toFixed(1)}s &rarr; {scene.end_time.toFixed(1)}s ({scene.duration_seconds.toFixed(1)}s)
-                      </span>
-                    )}
-                    <span
-                      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
-                        scene.timing_type === "aligned"
-                          ? "text-indigo-700 bg-indigo-50 border-indigo-200"
-                          : "text-slate-600 bg-slate-50 border-slate-200"
-                      }`}
-                    >
-                      {scene.timing_type === "aligned" ? "Aligned" : "Est. Window"}
-                    </span>
-                    {scene.reused && (
-                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                        Cached
-                      </span>
-                    )}
-                    {scene.status === "failed" && (
-                      <span className="text-[10px] font-semibold text-red-700 bg-red-50 px-1.5 py-0.5 rounded border border-red-200">
-                        Failed
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="text-sm text-slate-800 font-medium leading-relaxed italic">
-                    &ldquo;{scene.narration}&rdquo;
-                  </p>
-                </div>
-
-                {/* Jump to Scene Timestamp in Continuous Narration */}
-                {hasAudioFile && !isRunning && !isStale && scene.duration_seconds > 0 && (
-                  <div className="shrink-0">
+              return (
+                <li
+                  key={scene.index}
+                  className={`flex items-center gap-3 px-4 py-3 transition ${isActive ? "bg-indigo-50" : ""}`}
+                >
+                  {canPlay && (
                     <button
                       type="button"
                       onClick={() => handleJumpToScene(scene.start_time, scene.end_time)}
-                      aria-label={`Jump to Scene ${scene.index} in continuous narration (${scene.start_time.toFixed(1)}s)`}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                        isCurrentSceneActive
-                          ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
-                          : "bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border-slate-200 hover:border-indigo-200"
+                      aria-label={`Play scene ${scene.index}`}
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs transition cursor-pointer ${
+                        isActive
+                          ? "bg-indigo-600 text-white"
+                          : "bg-slate-100 text-slate-700 hover:bg-indigo-100 hover:text-indigo-700"
                       }`}
                     >
-                      <span>▶</span>
-                      <span className="font-mono">{scene.start_time.toFixed(1)}s</span>
+                      ▶
                     </button>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-slate-500">
+                      Scene {scene.index}
+                      {scene.status === "failed" && <span className="font-semibold text-red-700"> • Failed</span>}
+                    </p>
+                    <p className={`text-sm leading-relaxed ${isActive ? "font-medium text-indigo-950" : "text-slate-800"}`}>
+                      {scene.narration}
+                    </p>
                   </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+                  {canPlay && (
+                    <span className="shrink-0 text-xs text-slate-400">{formatClock(scene.start_time)}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
-      {/* Raw Payload Inspector */}
-      <CollapsibleJson data={output} mock={isMock} defaultOpen={false} label="Raw voiceover payload" />
+      {!isRunning && (
+        <details className="rounded-xl border border-slate-200 bg-white" data-testid="voiceover-technical-details">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">Technical details</summary>
+          <div className="space-y-4 border-t border-slate-100 p-4 text-[11px]">
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {[
+                ["Provider and model", [parsed.meta?.provider, parsed.meta?.model].filter(Boolean).join(" : ") || "N/A"],
+                ["Voice ID", parsed.meta?.voice || "N/A"],
+                ["Speed", parsed.meta?.speed ? `${parsed.meta.speed}x` : "N/A"],
+                ["Audio", isReused ? "Reused saved recording" : "Newly made"],
+              ].map(([name, value]) => (
+                <div key={name}>
+                  <dt className="text-slate-400">{name}</dt>
+                  <dd className="font-medium text-slate-800">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <ul className="space-y-1 font-mono text-slate-600">
+              {displayScenes.map((scene) => (
+                <li key={scene.index}>
+                  Scene {scene.index}: {scene.start_time.toFixed(1)}s to {scene.end_time.toFixed(1)}s (
+                  {scene.timing_type === "aligned" ? "matched to audio" : "estimated"})
+                </li>
+              ))}
+            </ul>
+            <CollapsibleJson data={output} mock={isMock} label="Raw Output" />
+          </div>
+        </details>
+      )}
     </div>
   );
 }

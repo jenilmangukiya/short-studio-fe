@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useObjectUrl } from "@/lib/object-url";
+import { formatClock } from "@/lib/voiceover-ui";
 
 export interface UseAuthenticatedAudioOptions {
   videoId: string;
@@ -206,11 +207,6 @@ export function NarrationAudioPlayer({
     }
   };
 
-  const formatSec = (sec: number) => {
-    const safe = Number.isFinite(sec) ? Math.max(0, sec) : 0;
-    return safe.toFixed(1) + "s";
-  };
-
   const effectiveDuration = duration > 0 ? duration : durationSeconds;
   const progressPercent =
     effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
@@ -221,7 +217,7 @@ export function NarrationAudioPlayer({
         className={`flex items-center gap-3 px-4 py-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-800 ${className}`}
       >
         <div className="h-4 w-4 animate-spin rounded-full border-2 border-blue-600 border-t-transparent shrink-0" />
-        <span>Synthesizing continuous narration audio...</span>
+        <span>Making the voiceover...</span>
       </div>
     );
   }
@@ -232,7 +228,7 @@ export function NarrationAudioPlayer({
         className={`flex items-center gap-2.5 px-4 py-3 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900 ${className}`}
       >
         <span>⏳</span>
-        <span>Continuous narration audio is outdated and will regenerate on the next pipeline run.</span>
+        <span>This voiceover is out of date. A new one will be made when you run this step again.</span>
       </div>
     );
   }
@@ -243,7 +239,7 @@ export function NarrationAudioPlayer({
         className={`flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 italic ${className}`}
       >
         <span>🔇</span>
-        <span>Continuous narration audio file is not available yet.</span>
+        <span>The voiceover is not ready yet.</span>
       </div>
     );
   }
@@ -284,7 +280,7 @@ export function NarrationAudioPlayer({
         type="button"
         onClick={handleToggle}
         disabled={isLoading || isError || !audioUrl}
-        aria-label={isPlaying ? "Pause continuous narration audio" : "Play continuous narration audio"}
+        aria-label={isPlaying ? "Pause voiceover" : "Play voiceover"}
         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white font-bold transition shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
           isPlaying
             ? "bg-amber-600 hover:bg-amber-700"
@@ -305,15 +301,15 @@ export function NarrationAudioPlayer({
         <div className="flex items-center justify-between text-[11px] font-mono text-slate-600 mb-1">
           <div className="flex items-center gap-2">
             <span className="font-sans font-semibold text-slate-700 text-xs">
-              Full Narration Track
+              Full voiceover
             </span>
           </div>
           <div>
             <span className={isPlaying ? "text-indigo-600 font-bold" : ""}>
-              {formatSec(currentTime)}
+              {formatClock(currentTime)}
             </span>
             <span className="text-slate-400"> / </span>
-            <span>{formatSec(effectiveDuration)}</span>
+            <span>{formatClock(effectiveDuration)}</span>
           </div>
         </div>
 
@@ -326,7 +322,7 @@ export function NarrationAudioPlayer({
             value={currentTime}
             onChange={handleSeek}
             disabled={!audioUrl || isLoading}
-            aria-label="Seek continuous narration audio"
+            aria-label="Move through the voiceover"
             className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
           />
           <div
@@ -339,7 +335,7 @@ export function NarrationAudioPlayer({
       {/* Retry if error */}
       {isError && (
         <div className="flex items-center gap-2 text-xs text-red-600 shrink-0">
-          <span>Audio unavailable</span>
+          <span>Could not load the audio</span>
           <button
             type="button"
             onClick={() => refetch()}

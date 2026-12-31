@@ -24,12 +24,15 @@ export function RerunModal({
 
   if (!isOpen) return null;
 
+  // The voiceover step reads the scenes as written and ignores instructions
+  const isVoiceover = stepName.toLowerCase() === "voiceover";
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      await onConfirm(prompt.trim() || undefined);
+      await onConfirm(isVoiceover ? undefined : prompt.trim() || undefined);
       setPrompt("");
       onClose();
     } catch (err) {
@@ -73,40 +76,47 @@ export function RerunModal({
             <div className="flex items-start gap-2">
               <span className="text-amber-600 font-bold text-sm">⚠️</span>
               <div>
-                <p className="font-semibold text-amber-800">Pipeline Impact Notice</p>
+                <p className="font-semibold text-amber-800">Later steps will change</p>
                 <p className="mt-0.5">
-                  This will mark <span className="font-bold underline">{laterDoneCount}</span> later completed step{laterDoneCount > 1 ? "s" : ""} as stale.
+                  {laterDoneCount} finished {laterDoneCount === 1 ? "step" : "steps"} after this one will need to be made again.
                 </p>
               </div>
             </div>
           ) : (
-            <p>No later completed steps will be affected.</p>
+            <p>No other finished steps will change.</p>
           )}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-              Revision Instruction / Prompt (Optional)
-            </label>
-            <textarea
-              rows={3}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="e.g. Make the hook more suspenseful, or focus more on the scientific explanation..."
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-900"
-            />
-            {stepName.toLowerCase() === "storyboard" && (
-              <p className="mt-1.5 text-xs text-slate-500">
-                Describe visual changes only (for example: make scene 3 a close-up). To change the words, rerun the Creative step instead.
-              </p>
-            )}
-            {stepName.toLowerCase() === "creative" && (
-              <p className="mt-1.5 text-xs text-slate-500">
-                Tell the AI what to change in the story. It rewrites the narration and matching creative guidance together. Leave this empty to get a new version.
-              </p>
-            )}
-          </div>
+          {isVoiceover ? (
+            <p className="text-sm text-slate-600 leading-relaxed">
+              This reads your current scenes out loud again. If the words and voice settings are the same, you will get
+              the same recording. To change the words, rerun the Creative step instead.
+            </p>
+          ) : (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                What should change? (optional)
+              </label>
+              <textarea
+                rows={3}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="e.g. Make the hook more suspenseful, or focus more on the scientific explanation..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-900"
+              />
+              {stepName.toLowerCase() === "storyboard" && (
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Describe visual changes only (for example: make scene 3 a close-up). To change the words, rerun the Creative step instead.
+                </p>
+              )}
+              {stepName.toLowerCase() === "creative" && (
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Tell the AI what to change in the story. It rewrites the narration and matching creative guidance together. Leave this empty to get a new version.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
             <button
@@ -122,7 +132,7 @@ export function RerunModal({
               disabled={submitting}
               className="px-4 py-2 text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? "Starting rerun..." : "Confirm & Rerun"}
+              {submitting ? "Starting rerun..." : "Rerun"}
             </button>
           </div>
         </form>
