@@ -30,6 +30,8 @@ export function RerunModal({
       "This reads your current scenes out loud again. If the words and voice settings are the same, you will get the same recording. To change the words, rerun the Creative step instead.",
     render:
       "This puts the video together again from your current images, voice and sound. To change any of those, go back to that step.",
+    subtitles:
+      "This adds the subtitles to your video again. To change how they look, pick a style in this step instead. To change the words, rerun the Creative step.",
   }[stepName.toLowerCase()];
 
   const handleSubmit = async (e: React.FormEvent) => {

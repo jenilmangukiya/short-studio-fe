@@ -47,6 +47,23 @@ export function resolveSubtitleStyleId(styleId?: string | null): SubtitleStyleId
   return DEFAULT_SUBTITLE_STYLE_ID;
 }
 
+const SUBTITLE_STYLE_LABELS: Record<string, string> = {
+  clean_cinematic: "Clean",
+  remotion_neon: "Neon",
+  dynamic_highlight: "Bold",
+};
+
+/** Short everyday name for a style. New styles keep the name the server gives them. */
+export function getSubtitleStyleLabel(styleId: string, serverName?: string): string {
+  return SUBTITLE_STYLE_LABELS[styleId] ?? serverName ?? styleId;
+}
+
+/** The first few spoken words, used to show what a style looks like. */
+export function getSubtitleSampleWords(segments: SubtitleData["segments"] | undefined): string[] {
+  const text = segments?.find((segment) => segment.text?.trim())?.text ?? "";
+  return text.trim().split(/\s+/).filter(Boolean).slice(0, 3);
+}
+
 /**
  * Return computed typography and visual attributes for a word according to the style ID
  * and active/inactive state.

@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { SubtitleData, SubtitleMeta, StepStatus, SubtitleStyleId } from "@/lib/types";
-import { resolveSubtitleStyleId } from "@/lib/subtitles";
+import type { ImageItem, SubtitleData, SubtitleMeta, StepStatus, SubtitleStyleId } from "@/lib/types";
+import { getSubtitleSampleWords, getSubtitleStyleLabel, resolveSubtitleStyleId } from "@/lib/subtitles";
 import { useSubtitleStyles } from "@/lib/useSubtitleStyles";
 import { api, formatErrorMessage } from "@/lib/api";
+import { formatClock } from "@/lib/voiceover-ui";
+import { SubtitleStylePicker } from "./SubtitleStylePicker";
 import { VideoPlayer } from "./VideoPlayer";
 import { CollapsibleJson } from "./CollapsibleJson";
 
@@ -18,95 +20,11 @@ interface SubtitlesOutputViewProps {
   isImagesReady?: boolean;
   isRunning?: boolean;
   stepStatus?: StepStatus | string;
+  /** Scene image shown behind the style samples. */
+  previewImage?: ImageItem;
   previewStyleId?: SubtitleStyleId | null;
   onPreviewStyleChange?: (styleId: SubtitleStyleId) => void;
   onApplyStyle?: (styleId: SubtitleStyleId) => Promise<void>;
-}
-
-function StylePreviewSample({ styleId }: { styleId: string }) {
-  const norm = resolveSubtitleStyleId(styleId);
-
-  if (norm === "remotion_neon") {
-    return (
-      <div className="bg-slate-950 rounded-lg p-2 border border-slate-800 flex items-center justify-center gap-1.5 shadow-2xs">
-        <span
-          style={{
-            fontFamily: 'Arial, sans-serif',
-            fontWeight: 900,
-            color: "#FFFFFF",
-            WebkitTextStroke: "1.5px #000000",
-            paintOrder: "stroke fill",
-            textShadow: "0 2px 4px rgba(0, 0, 0, 0.95)",
-          }}
-          className="text-xs"
-        >
-          Neon
-        </span>
-        <span
-          style={{
-            fontFamily: 'Arial, sans-serif',
-            fontWeight: 900,
-            color: "#28F5FC",
-            WebkitTextStroke: "1.5px #000000",
-            paintOrder: "stroke fill",
-            textShadow: "0 0 10px rgba(40, 245, 252, 0.9), 0 2px 4px rgba(0, 0, 0, 0.9)",
-            display: "inline-block",
-          }}
-          className="text-xs"
-        >
-          Active
-        </span>
-      </div>
-    );
-  }
-
-  if (norm === "dynamic_highlight") {
-    return (
-      <div className="bg-slate-950 rounded-lg p-2 border border-slate-800 flex items-center justify-center gap-1.5 shadow-2xs">
-        <span
-          style={{
-            fontFamily: 'Arial, sans-serif',
-            fontWeight: 900,
-            color: "#FFFFFF",
-            WebkitTextStroke: "1.5px #000000",
-            paintOrder: "stroke fill",
-            textShadow: "0 2px 4px rgba(0, 0, 0, 0.95)",
-            textTransform: "uppercase",
-          }}
-          className="text-xs uppercase"
-        >
-          BOLD
-        </span>
-        <span
-          style={{
-            fontFamily: 'Arial, sans-serif',
-            fontWeight: 900,
-            color: "#FFE600",
-            WebkitTextStroke: "1.5px #000000",
-            paintOrder: "stroke fill",
-            textShadow: "0 0 10px rgba(255, 230, 0, 0.85), 0 2px 4px rgba(0, 0, 0, 0.9)",
-            textTransform: "uppercase",
-            display: "inline-block",
-          }}
-          className="text-xs uppercase"
-        >
-          PUNCH
-        </span>
-      </div>
-    );
-  }
-
-  // clean_cinematic (Default)
-  return (
-    <div className="bg-black/85 rounded-lg p-2 border border-white/10 flex items-center justify-center gap-1.5 shadow-2xs">
-      <span className="text-white/85 font-bold text-xs drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
-        Clean
-      </span>
-      <span className="text-amber-300 font-bold text-xs drop-shadow-[0_0_8px_rgba(251,191,36,0.85)]">
-        Caption
-      </span>
-    </div>
-  );
 }
 
 interface ValidatedSubtitlesOutput {
@@ -155,6 +73,7 @@ export function SubtitlesOutputView({
   isImagesReady = true,
   isRunning = false,
   stepStatus,
+  previewImage,
   previewStyleId: propPreviewStyleId,
   onPreviewStyleChange,
   onApplyStyle,
@@ -187,11 +106,13 @@ export function SubtitlesOutputView({
 
   const handleSelectPreviewStyle = (styleId: SubtitleStyleId) => {
     setUserPreviewStyle(styleId);
+    setRegenError(null);
     onPreviewStyleChange?.(styleId);
   };
 
   const handleResetToApplied = () => {
     setUserPreviewStyle(null);
+    setRegenError(null);
     onPreviewStyleChange?.(appliedStyleId);
   };
 
@@ -222,13 +143,8 @@ export function SubtitlesOutputView({
     }
   };
 
-  const getStyleDisplayName = (styleId: string): string => {
-    const found = stylesData?.find((s) => s.id === styleId);
-    if (found) return found.name;
-    if (styleId === "remotion_neon") return "Remotion Neon";
-    if (styleId === "dynamic_highlight") return "Dynamic Highlight";
-    return "Clean Cinematic";
-  };
+  const getStyleDisplayName = (styleId: string): string =>
+    getSubtitleStyleLabel(styleId, stylesData?.find((s) => s.id === styleId)?.name);
 
   const appliedStyleName = getStyleDisplayName(appliedStyleId);
   const previewStyleName = getStyleDisplayName(effectivePreviewStyle);
@@ -247,8 +163,8 @@ export function SubtitlesOutputView({
   if (!parsed && !isRunning) {
     return (
       <div className="space-y-4">
-        <p className="text-xs text-slate-500 italic">No subtitle data available yet.</p>
-        <CollapsibleJson data={output} mock={isMock} defaultOpen={false} label="Raw subtitles payload" />
+        <p className="text-sm text-slate-600">No subtitles yet.</p>
+        <CollapsibleJson data={output} mock={isMock} defaultOpen={false} label="Technical details" />
       </div>
     );
   }
@@ -267,422 +183,25 @@ export function SubtitlesOutputView({
   const isReused = Boolean(meta?.reused);
   const isAudioRemuxed = Boolean(meta?.audio_remuxed);
 
+  const isApplyBlocked = isImagesReady === false;
+
   return (
-    <div className="space-y-6">
-      {/* Stale / Captioned Reuse Unavailable Warning Banner */}
-      {(isStale || !isCaptionedBurned) && (
-        <div
-          className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-900 flex items-start gap-3"
+    <div className="space-y-4">
+      {!isRunning && !isStale && !isCaptionedBurned && (
+        <p
+          role="alert"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
           data-testid="subtitles-stale-banner"
         >
-          <span className="text-lg">⏳</span>
-          <div>
-            <p className="font-bold text-amber-950">
-              {!isCaptionedBurned && !isStale
-                ? "Captioned Video Outdated (Not Burned)"
-                : "Subtitles Output Outdated"}
-            </p>
-            <p className="mt-0.5 text-amber-900">
-              An earlier step or soundtrack changed, and the burned-in captioned video could not be reused or is outdated. Run the Subtitles step to generate a fresh captioned MP4.
-            </p>
-          </div>
-        </div>
+          ⚠️ The subtitles are not in the video yet. Use Rerun Step to add them.
+        </p>
       )}
 
-      {/* Telemetry Header */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">💬</span>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Acoustic Word-Level Subtitles Output
-              </h3>
-              <p className="text-xs text-slate-500">
-                Ground-truth speech alignment with synchronized word-level timestamps and multi-format exports (.json, .vtt, .srt).
-              </p>
-            </div>
-          </div>
-
-          {isReady ? (
-            <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
-              {timingSource === "forced_alignment" && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  🎯 Forced Alignment
-                </span>
-              )}
-              {timingSource === "estimated" && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                  ≈ Estimated Timing
-                </span>
-              )}
-              {isReused && (
-                <span className="inline-flex items-center px-2 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                  Cached
-                </span>
-              )}
-              {isAudioRemuxed && (
-                <span
-                  className="inline-flex items-center px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200"
-                  data-testid="subtitles-audio-remuxed-badge"
-                >
-                  🔊 Audio Remuxed
-                </span>
-              )}
-              <span
-                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-200"
-                data-testid="applied-style-badge"
-              >
-                🎨 {appliedStyleId === "remotion_neon"
-                  ? "Remotion Neon"
-                  : appliedStyleId === "dynamic_highlight"
-                  ? "Dynamic Highlight"
-                  : "Clean Cinematic"}
-              </span>
-              {effectivePreviewStyle !== appliedStyleId && (
-                <span
-                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200"
-                  data-testid="preview-style-badge"
-                >
-                  Previewing: {effectivePreviewStyle}
-                </span>
-              )}
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                ✓ Synchronized
-              </span>
-            </div>
-          ) : isRunning ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 animate-pulse self-start sm:self-center">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-600 animate-ping" />
-              Aligning audio & words...
-            </span>
-          ) : (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-300 self-start sm:self-center">
-              Pending Subtitles
-            </span>
-          )}
-        </div>
-
-        {/* Stats Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-3 border-t border-slate-100">
-          <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
-              Total Words
-            </span>
-            <span className="text-sm font-bold text-indigo-600">
-              {totalWords > 0 ? `${totalWords} words` : "—"}
-            </span>
-          </div>
-
-          <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
-              Voiceover Duration
-            </span>
-            <span className="font-semibold text-slate-800 truncate block">
-              {totalDuration > 0 ? `${totalDuration.toFixed(1)}s` : "—"}
-            </span>
-          </div>
-
-          <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
-              Scenes / Segments
-            </span>
-            <span className="font-semibold text-slate-800 truncate block">
-              {segments.length > 0 ? `${segments.length} scenes` : "—"}
-            </span>
-          </div>
-
-          <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
-              Provider & Model
-            </span>
-            <span className="font-semibold text-slate-800 truncate block">
-              {provider} / {model}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Warnings if any */}
-      {parsed?.warnings && parsed.warnings.length > 0 && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 space-y-1">
-          <span className="font-bold flex items-center gap-1.5 text-amber-950">
-            <span>⚠️</span> Subtitle Warnings:
-          </span>
-          <ul className="list-disc pl-5 space-y-0.5">
-            {parsed.warnings.map((w, idx) => (
-              <li key={idx}>{w}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Subtitle Style Selector & Apply Workflow (Phase 3B) */}
-      <div
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
-        data-testid="subtitle-style-selector-section"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div>
-            <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <span>🎨</span> Subtitle Visual Style
-            </h4>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Select a style to preview live on the video player below. Apply to burn it into the final MP4.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-500">Applied:</span>
-            <span
-              className="font-bold text-violet-700 bg-violet-50 px-2 py-0.5 rounded border border-violet-200"
-              data-testid="selector-applied-label"
-            >
-              {appliedStyleName}
-            </span>
-            {previewDiffersFromApplied && (
-              <>
-                <span className="text-slate-400">→</span>
-                <span className="text-slate-500">Previewing:</span>
-                <span
-                  className="font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200"
-                  data-testid="selector-preview-label"
-                >
-                  {previewStyleName}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Loading Skeleton */}
-        {isStylesLoading && (
-          <div
-            className="grid grid-cols-1 md:grid-cols-3 gap-3"
-            data-testid="styles-loading-skeleton"
-          >
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="rounded-xl border border-slate-200 p-4 space-y-3 bg-slate-50/50 animate-pulse"
-              >
-                <div className="h-4 bg-slate-200 rounded w-1/2" />
-                <div className="h-3 bg-slate-200 rounded w-3/4" />
-                <div className="h-10 bg-slate-200 rounded" />
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Error State */}
-        {isStylesError && (
-          <div
-            className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-xs text-rose-900 flex items-center justify-between gap-3"
-            data-testid="styles-error-state"
-          >
-            <div>
-              <p className="font-bold text-rose-950">Failed to load subtitle styles</p>
-              <p className="text-rose-800 mt-0.5">
-                {formatErrorMessage(stylesError)}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => refetchStyles()}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-rose-300 text-rose-900 hover:bg-rose-100 transition-colors shrink-0 shadow-2xs"
-            >
-              Retry
-            </button>
-          </div>
-        )}
-
-        {/* Empty State */}
-        {!isStylesLoading && !isStylesError && (!stylesData || stylesData.length === 0) && (
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-600 text-center">
-            No subtitle styles available.
-          </div>
-        )}
-
-        {/* Images Not Ready Warning Banner */}
-        {isImagesReady === false && (
-          <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 flex items-start gap-3 shadow-2xs">
-            <span className="text-base text-amber-600 font-bold shrink-0">⚠️</span>
-            <div>
-              <p className="font-bold text-amber-950">Scene Images Not Ready — Subtitle Style Re-rendering Blocked</p>
-              <p className="mt-0.5 text-amber-900 leading-relaxed">
-                Scene images for this video must be generated before applying subtitle styles to the final video. You can still preview styles in the overlay player above.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Styles Grid */}
-        {!isStylesLoading && !isStylesError && stylesData && stylesData.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="styles-grid">
-            {stylesData.map((style) => {
-              const styleId = style.id as SubtitleStyleId;
-              const isApplied = styleId === appliedStyleId;
-              const isPreviewing = styleId === effectivePreviewStyle;
-
-              return (
-                <button
-                  key={style.id}
-                  type="button"
-                  data-testid={`style-option-${style.id}`}
-                  data-selected={isPreviewing}
-                  data-applied={isApplied}
-                  onClick={() => handleSelectPreviewStyle(styleId)}
-                  disabled={isRerunInProgress}
-                  className={`text-left rounded-xl p-3.5 border transition-all duration-150 flex flex-col justify-between gap-3 relative focus:outline-hidden focus:ring-2 focus:ring-indigo-500/40 disabled:opacity-60 disabled:cursor-not-allowed ${
-                    isPreviewing
-                      ? "border-indigo-600 ring-2 ring-indigo-500/20 bg-indigo-50/20 shadow-xs"
-                      : isApplied
-                      ? "border-violet-300 bg-violet-50/10 hover:border-violet-400"
-                      : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50"
-                  }`}
-                >
-                  <div className="space-y-1.5 w-full">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-xs font-bold text-slate-900 truncate">
-                        {style.name}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {isApplied && (
-                          <span
-                            className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-100 text-violet-700 border border-violet-200"
-                            title="Currently burned into generated video"
-                          >
-                            ✓ Applied
-                          </span>
-                        )}
-                        {isPreviewing && (
-                          <span
-                            className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200"
-                            title="Currently previewing in player overlay"
-                          >
-                            👁 Previewing
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-slate-500 leading-relaxed line-clamp-2">
-                      {style.description}
-                    </p>
-                  </div>
-
-                  {/* Visual Preview Sample */}
-                  <div className="w-full mt-1">
-                    <StylePreviewSample styleId={styleId} />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Action Bar (Reset / Apply & Regenerate) */}
-        {previewDiffersFromApplied && (
-          <div
-            className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-slate-100"
-            data-testid="preview-action-bar"
-          >
-            <div className="text-xs text-slate-600 flex items-center gap-1.5">
-              <span>💡</span>
-              <span>
-                Previewing <strong className="text-slate-900">{previewStyleName}</strong>. Ready to burn it into the final MP4?
-              </span>
-            </div>
-            <div className="flex items-center gap-2 self-end sm:self-center">
-              <button
-                type="button"
-                onClick={handleResetToApplied}
-                disabled={isRerunInProgress}
-                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 active:bg-slate-100 disabled:opacity-50 transition-colors shadow-2xs cursor-pointer"
-                data-testid="reset-style-button"
-              >
-                Reset to Current
-              </button>
-              <button
-                type="button"
-                onClick={() => handleApplyStyle(effectivePreviewStyle)}
-                disabled={isRerunInProgress || !previewDiffersFromApplied || isImagesReady === false}
-                title={
-                  isImagesReady === false
-                    ? "Cannot apply subtitle style while scene images are not ready. Please regenerate images first."
-                    : undefined
-                }
-                className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 active:bg-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-2xs flex items-center gap-1.5 cursor-pointer"
-                data-testid="apply-style-button"
-              >
-                {isRerunInProgress ? (
-                  <>
-                    <span className="h-3 w-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Regenerating Subtitles...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>✨</span>
-                    <span>Apply &amp; Regenerate Subtitles</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Regeneration Error Banner */}
-        {regenError && (
-          <div
-            className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-900 flex items-start justify-between gap-3"
-            data-testid="regen-error-banner"
-          >
-            <div className="space-y-0.5">
-              <p className="font-bold text-rose-950 flex items-center gap-1.5">
-                <span>⚠️</span> Subtitle Regeneration Failed
-              </p>
-              <p className="text-rose-800">{regenError}</p>
-              <p className="text-[11px] text-rose-700/80 mt-1">
-                Your preview selection is preserved. You can retry applying or reset to current.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRegenError(null)}
-              className="text-rose-600 hover:text-rose-900 font-semibold text-xs px-2 py-1 rounded hover:bg-rose-100 transition-colors shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* In-Browser Video Player with Subtitle Style Overlay */}
-      <div className="rounded-2xl border border-slate-200 bg-slate-900/5 p-6 flex flex-col items-center">
-        <div className="w-full max-w-md text-center mb-4">
-          <h4 className="text-sm font-bold text-slate-800">
-            {isRunning
-              ? "Aligning & Burning Subtitles..."
-              : isStale || !isCaptionedBurned
-              ? "Captioned Video Outdated"
-              : isReady
-              ? "Synchronized Subtitle Style Preview"
-              : "Subtitle Preview Pending"}
-          </h4>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Plays uncaptioned base video with live in-browser subtitle overlay using{" "}
-            <span className="font-semibold text-slate-700">
-              {effectivePreviewStyle === "remotion_neon"
-                ? "Remotion Neon"
-                : effectivePreviewStyle === "dynamic_highlight"
-                ? "Dynamic Highlight"
-                : "Clean Cinematic"}
-            </span>
-            {effectivePreviewStyle !== appliedStyleId && " (Preview)"}.
-          </p>
-        </div>
-
+      <div className="grid gap-6 rounded-2xl border border-slate-200 bg-slate-50 p-6 md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
         <VideoPlayer
           videoId={videoId}
           topic={topic}
+          className="w-full"
           showDownloadButton={true}
           isReady={isReady}
           isRendering={isRunning}
@@ -693,91 +212,187 @@ export function SubtitlesOutputView({
           previewStyleId={effectivePreviewStyle}
           appliedStyleId={appliedStyleId}
         />
+
+        <div className="space-y-4" data-testid="subtitle-style-selector-section">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">How should your subtitles look?</h3>
+            <p className="mt-0.5 text-sm text-slate-600">Pick one to see it on your video.</p>
+          </div>
+
+          {isStylesLoading && (
+            <div className="grid grid-cols-3 gap-3" data-testid="styles-loading-skeleton">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="aspect-[3/4] rounded-2xl bg-slate-200 animate-pulse" />
+              ))}
+            </div>
+          )}
+
+          {isStylesError && (
+            <div
+              className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900"
+              data-testid="styles-error-state"
+            >
+              <p>Could not load the styles. {formatErrorMessage(stylesError)}</p>
+              <button
+                type="button"
+                onClick={() => refetchStyles()}
+                className="shrink-0 rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-semibold hover:bg-rose-100 cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {!isStylesLoading && !isStylesError && (!stylesData || stylesData.length === 0) && (
+            <p className="text-sm text-slate-600">No styles available.</p>
+          )}
+
+          {!isStylesLoading && !isStylesError && stylesData && stylesData.length > 0 && (
+            <SubtitleStylePicker
+              videoId={videoId}
+              styles={stylesData}
+              selectedId={effectivePreviewStyle}
+              appliedId={appliedStyleId}
+              sampleWords={getSubtitleSampleWords(segments)}
+              previewImage={previewImage}
+              disabled={isRerunInProgress}
+              onSelect={handleSelectPreviewStyle}
+            />
+          )}
+
+          {previewDiffersFromApplied && (
+            <div className="space-y-2" data-testid="preview-action-bar">
+              {isApplyBlocked && (
+                <p className="text-xs text-amber-900">Finish the Images step first. Then you can use this style.</p>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleApplyStyle(effectivePreviewStyle)}
+                  disabled={isRerunInProgress || !previewDiffersFromApplied || isImagesReady === false}
+                  className="flex-1 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                  data-testid="apply-style-button"
+                >
+                  {isRerunInProgress ? "Updating your video..." : `Put ${previewStyleName} subtitles in my video`}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetToApplied}
+                  disabled={isRerunInProgress}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                  data-testid="reset-style-button"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {regenError && (
+            <div
+              role="alert"
+              className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900"
+              data-testid="regen-error-banner"
+            >
+              <p>
+                <strong>The style could not be changed.</strong> {regenError}
+              </p>
+              <button
+                type="button"
+                onClick={() => setRegenError(null)}
+                aria-label="Dismiss"
+                className="shrink-0 font-bold text-rose-600 hover:text-rose-900 cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+          )}
+
+          {isReady && timingSource === "estimated" && !isMock && (
+            <p className="text-xs text-amber-900">⚠️ The subtitle timing is a best guess, so words may appear slightly early or late.</p>
+          )}
+        </div>
       </div>
 
-      {/* Scene-by-Scene Word Timestamps Breakdown */}
-      {segments.length > 0 && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold text-slate-900">
-              Scene Narration & Word-Level Timestamps
-            </h4>
-            <span className="text-xs text-slate-500">
-              {segments.length} scenes synchronized
-            </span>
-          </div>
-
-          <div className="divide-y divide-slate-100">
-            {segments.map((seg) => (
-              <div key={seg.index} className="py-3.5 first:pt-0 last:pb-0 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-800">
-                    Scene {seg.index}
-                  </span>
-                  <span className="font-mono text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-                    {seg.start.toFixed(2)}s &rarr; {seg.end.toFixed(2)}s ({((seg.end - seg.start)).toFixed(2)}s)
-                  </span>
-                </div>
-                <p className="text-xs text-slate-700 italic bg-slate-50/60 p-2.5 rounded-lg border border-slate-100">
-                  &ldquo;{seg.text}&rdquo;
-                </p>
-                {seg.words && seg.words.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {seg.words.map((w, wIdx) => (
-                      <span
-                        key={wIdx}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 text-[11px] text-indigo-900"
-                        title={`Spoken: ${w.start.toFixed(2)}s - ${w.end.toFixed(2)}s`}
-                      >
-                        <span className="font-semibold">{w.text}</span>
-                        <span className="text-[9px] text-indigo-500 font-mono">
-                          {w.start.toFixed(1)}s
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
+      {parsed?.warnings && parsed.warnings.length > 0 && (
+        <details className="rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+          <summary className="cursor-pointer px-4 py-2.5 font-semibold">
+            ⚠️ {parsed.warnings.length} {parsed.warnings.length === 1 ? "warning" : "warnings"}
+          </summary>
+          <ul className="list-disc list-inside space-y-1 px-4 pb-3">
+            {parsed.warnings.map((w, idx) => (
+              <li key={idx}>{w}</li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </details>
       )}
 
-      {/* Generated Artifacts Card */}
-      {isReady && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold text-slate-900">
-              Generated Subtitle & Video Artifacts
-            </h4>
-            <span className="text-xs text-emerald-600 font-semibold bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-              Burned & Synchronized
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="font-semibold text-slate-700">Captioned Video (Burned MP4)</span>
-              <span className="font-mono text-[11px] text-indigo-600 font-semibold">final_video_captioned.mp4</span>
-            </div>
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="font-semibold text-slate-700">Advanced SubStation Alpha</span>
-              <span className="font-mono text-[11px] text-slate-500">subtitles.ass</span>
-            </div>
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="font-semibold text-slate-700">SubRip Captions</span>
-              <span className="font-mono text-[11px] text-slate-500">subtitles.srt</span>
-            </div>
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="font-semibold text-slate-700">WebVTT Captions</span>
-              <span className="font-mono text-[11px] text-slate-500">subtitles.vtt</span>
-            </div>
-          </div>
-        </div>
+      {segments.length > 0 && (
+        <details className="rounded-xl border border-slate-200 bg-white" data-testid="subtitles-text">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">Read the subtitles</summary>
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
+            {segments.map((seg) => (
+              <li key={seg.index} className="flex items-baseline gap-3 px-4 py-3">
+                <span className="min-w-0 flex-1 text-sm leading-relaxed text-slate-800">{seg.text}</span>
+                <span className="shrink-0 text-xs text-slate-400">{formatClock(seg.start)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
-      {/* Raw Payload Inspector */}
-      <CollapsibleJson data={output} mock={isMock} defaultOpen={false} label="Raw subtitles payload" />
+      {!isRunning && (
+        <details className="rounded-xl border border-slate-200 bg-white" data-testid="subtitles-technical-details">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">Technical details</summary>
+          <div className="space-y-4 border-t border-slate-100 p-4 text-[11px]">
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {[
+                ["Provider and model", `${provider} / ${model}`],
+                ["Style in use", appliedStyleName],
+                ["Words", totalWords > 0 ? String(totalWords) : "N/A"],
+                ["Scenes", String(segments.length)],
+                ["Voiceover length", totalDuration > 0 ? `${totalDuration.toFixed(1)}s` : "N/A"],
+                [
+                  "Word timing",
+                  timingSource === "forced_alignment"
+                    ? "Matched to audio"
+                    : timingSource === "estimated"
+                    ? "Estimated"
+                    : timingSource || "N/A",
+                ],
+                ["Timing data", isReused ? "Reused" : "Newly made"],
+                ["Sound changed only", isAudioRemuxed ? "Yes" : "No"],
+              ].map(([name, value]) => (
+                <div key={name}>
+                  <dt className="text-slate-400">{name}</dt>
+                  <dd className="font-medium text-slate-800">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            {isReady && (
+              <p className="text-slate-600">
+                Files made: <span className="font-mono">final_video_captioned.mp4, subtitles.ass, subtitles.srt, subtitles.vtt</span>
+              </p>
+            )}
+            {segments.length > 0 && (
+              <details>
+                <summary className="cursor-pointer font-semibold text-slate-700">Word timings</summary>
+                <ul className="mt-2 space-y-2 font-mono text-slate-600">
+                  {segments.map((seg) => (
+                    <li key={seg.index}>
+                      <span className="font-semibold text-slate-800">
+                        Scene {seg.index} ({seg.start.toFixed(2)}s to {seg.end.toFixed(2)}s)
+                      </span>{" "}
+                      {seg.words?.map((w) => `${w.text} ${w.start.toFixed(2)}s`).join(", ")}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <CollapsibleJson data={output} mock={isMock} label="Raw Output" />
+          </div>
+        </details>
+      )}
     </div>
   );
 }

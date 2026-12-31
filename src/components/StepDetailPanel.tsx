@@ -225,6 +225,9 @@ export function StepDetailPanel({
     if (Array.isArray(rawImagesOutput.images)) return rawImagesOutput.images as ImageItem[];
     return undefined;
   })();
+  const subtitlePreviewImage = isImagesReady
+    ? imageItems?.find((item) => item.status === "ok" && item.file)
+    : undefined;
 
   // Extract voiceover items to enrich storyboard beats with word-aligned continuous timing
   const voiceoverStep = allSteps.find((s) => s.name.toLowerCase() === "voiceover");
@@ -400,6 +403,8 @@ export function StepDetailPanel({
                     ? "Listen to the voice. Does it sound right? Approve to continue. To change the words, rerun the Creative step."
                     : isRender
                     ? "Watch your video. Happy with it? Approve to continue."
+                    : isSubtitles
+                    ? "Watch the video with subtitles. You can try a different style below. Approve when you are happy with it."
                     : "This step has finished generating and is ready for your review. You can make inline edits below or approve to proceed."}
                 </span>
               </div>
@@ -672,6 +677,7 @@ export function StepDetailPanel({
                   ) : isSubtitles ? (
                     <SubtitlesOutputView
                       videoId={videoId}
+                      previewImage={subtitlePreviewImage}
                       topic={topic}
                       output={step.output}
                       isMock={isMock}
@@ -812,6 +818,7 @@ export function StepDetailPanel({
             ) : isSubtitles ? (
               <SubtitlesOutputView
                 videoId={videoId}
+                previewImage={subtitlePreviewImage}
                 topic={topic}
                 output={step.output}
                 isMock={isMock}
@@ -866,6 +873,7 @@ export function StepDetailPanel({
           ) : isSubtitles ? (
             <SubtitlesOutputView
               videoId={videoId}
+              previewImage={subtitlePreviewImage}
               topic={topic}
               output={{ subtitles: { segments: [] } }}
               isMock={isMock}

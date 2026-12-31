@@ -309,7 +309,7 @@ export function VideoPlayer({
               This video is out of date
             </p>
             <p className="text-xs text-amber-200/80 mt-1.5 max-w-[240px] leading-relaxed">
-              {isUncaptionedMode
+              {isUncaptionedMode && !useSubtitleOverlay
                 ? "Something changed in an earlier step. Run Render again to get the new video."
                 : "Something changed in an earlier step. Run the remaining steps to get the new video."}
             </p>
