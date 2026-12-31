@@ -12,6 +12,7 @@ import type {
   VoiceoverItem,
 } from "@/lib/types";
 import { getPipelineStepLabel, isLegacyCreativeStepName } from "@/lib/types";
+import { getApprovalQuestion, getStepStatusLabel, getStepWords } from "@/lib/video-page-ui";
 import { getNarrationFromSteps } from "@/lib/creative-ui";
 import { CreativeReviewPanel } from "./CreativeReviewPanel";
 import { ScriptOutputView } from "./ScriptOutputView";
@@ -31,6 +32,8 @@ import { evaluateRenderStaleness, parseAndValidateStoryboard } from "@/lib/story
 import { imageInvalidationRegistry } from "@/lib/visual-style-ui";
 
 interface StepDetailPanelProps {
+  /** The page already says above the steps what to do with this step, so do not say it twice. */
+  isExplainedAbove?: boolean;
   step: StepOut;
   allSteps: StepOut[];
   isAnyRunning: boolean;
@@ -84,6 +87,7 @@ export function StepDetailPanel({
   visualStyleSnapshot,
   durationMode,
   targetDuration,
+  isExplainedAbove = false,
 }: StepDetailPanelProps) {
   const [isRerunOpen, setIsRerunOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -267,6 +271,16 @@ export function StepDetailPanel({
     return renderPayload as unknown as RenderData;
   })();
 
+  const jobDetails = (
+    <JobOperationDetails
+      job={latestStepJob}
+      nowMs={currentTime}
+      observedAtMs={jobsUpdatedAt || currentTime}
+      pollingFailed={jobsPollingFailed}
+      outputMeta={isStoryboard ? rawStoryboardMeta as Record<string, unknown> | undefined : undefined}
+    />
+  );
+
   return (
     <div
       role="tabpanel"
@@ -290,13 +304,13 @@ export function StepDetailPanel({
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 className="text-lg font-bold text-slate-900">{getPipelineStepLabel(step.name)} Stage</h2>
+              <h2 className="text-lg font-bold text-slate-900">{getPipelineStepLabel(step.name)}</h2>
               <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider border ${getBadgeStyle(
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${getBadgeStyle(
                   step.status
                 )}`}
               >
-                {step.status.replace(/_/g, " ")}
+                {getStepStatusLabel(step.status)}
               </span>
             </div>
 
@@ -334,9 +348,9 @@ export function StepDetailPanel({
             disabled={isAnyRunning || isPending || isBlockedByImages || isLegacyCreative}
             title={
               isLegacyCreative
-                ? "Legacy Script and Creative Direction outputs are read-only after cutover."
+                ? "This older step can only be read."
                 : isBlockedByImages
-                ? `Cannot rerun ${step.name}: Scene images must be generated first.`
+                ? "Finish the Images step first."
                 : undefined
             }
             className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 shadow-2xs transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
@@ -346,20 +360,13 @@ export function StepDetailPanel({
         </div>
       </div>
 
-      <JobOperationDetails
-        job={latestStepJob}
-        nowMs={currentTime}
-        observedAtMs={jobsUpdatedAt || currentTime}
-        pollingFailed={jobsPollingFailed}
-        outputMeta={isStoryboard ? rawStoryboardMeta as Record<string, unknown> | undefined : undefined}
-      />
+      {isRunning && jobDetails}
 
       {/* Panel Body */}
       <div className="p-5 sm:p-6 space-y-5">
         {isLegacyCreative && (
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-            This saved legacy output is available for reading and approval. Its Script and Creative Direction
-            cannot be changed separately.
+            This video was made with an older version. You can read and approve this step, but not change it.
           </div>
         )}
 
@@ -369,43 +376,29 @@ export function StepDetailPanel({
             <span className="text-base text-amber-600 font-bold shrink-0">⚠️</span>
             <div>
               <p className="font-bold text-amber-950">
-                Scene Images Not Ready — Rerun Blocked
+                The images are not ready
               </p>
               <p className="mt-0.5 text-amber-900 leading-relaxed">
                 {imagesStep?.status === "stale" || isRegistryStale
-                  ? `Scene images for this video are outdated or invalidated. You must regenerate the Images step before rerunning ${step.name}.`
+                  ? "The images are out of date. Make them again in the Images step first."
                   : imagesStep?.status === "running"
-                  ? `Scene images are currently generating. Please wait for the Images step to finish before rerunning ${step.name}.`
+                  ? "The images are being made. Please wait until they are finished."
                   : imagesStep?.status === "failed"
-                  ? `Scene image generation failed. Please fix or rerun the Images step before rerunning ${step.name}.`
-                  : `Scene images have not been generated yet. Please complete the Images step before rerunning ${step.name}.`}
+                  ? "Making the images didn't work. Try the Images step again first."
+                  : "Finish the Images step first."}
               </p>
             </div>
           </div>
         )}
         {/* Awaiting Approval Gatekeeping Banner */}
-        {isAwaitingApproval && (
+        {isAwaitingApproval && !isExplainedAbove && (
           <div className="rounded-xl bg-purple-50 border border-purple-200 p-4 text-xs text-purple-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-2xs">
             <div className="flex items-start gap-2.5">
               <span className="text-base text-purple-600 font-bold">✋</span>
               <div>
-                <span className="font-bold text-purple-950">Awaiting your approval: </span>
+                <span className="font-bold text-purple-950">Check this step: </span>
                 <span>
-                  {isCreative
-                    ? "Your story is ready to review. Approve it to continue, or use Rerun Step to tell the AI what to change."
-                    : isVideoBible
-                    ? "Do the people, places and mood look right? Approve to continue, or use Rerun Step to tell the AI what to change."
-                    : isStoryboard
-                    ? "Read through the scenes. Do the words and pictures match your story? Approve to continue, or use Rerun Step to tell the AI what to change."
-                    : isImages
-                    ? "Do the images look right? Approve to continue, or use Edit Image on any image you want to change."
-                    : isVoiceover
-                    ? "Listen to the voice. Does it sound right? Approve to continue. To change the words, rerun the Creative step."
-                    : isRender
-                    ? "Watch your video. Happy with it? Approve to continue."
-                    : isSubtitles
-                    ? "Watch the video with subtitles. You can try a different style below. Approve when you are happy with it."
-                    : "This step has finished generating and is ready for your review. You can make inline edits below or approve to proceed."}
+                  {getApprovalQuestion(step.name)}
                 </span>
               </div>
             </div>
@@ -419,9 +412,9 @@ export function StepDetailPanel({
                 }
                 title={
                   isStoryboard && isStoryboardAudioDirectionStale
-                    ? "Cannot approve storyboard while audio_direction_stale is active."
+                    ? "Update the sound plan first."
                     : isStoryboard && isStoryboardInvalid
-                    ? "Cannot approve storyboard while validation errors remain."
+                    ? "This storyboard has a problem. Rerun it first."
                     : undefined
                 }
                 onClick={async () => {
@@ -445,9 +438,9 @@ export function StepDetailPanel({
                 }
                 title={
                   isStoryboard && isStoryboardAudioDirectionStale
-                    ? "Cannot approve storyboard while audio_direction_stale is active."
+                    ? "Update the sound plan first."
                     : isStoryboard && isStoryboardInvalid
-                    ? "Cannot approve storyboard while validation errors remain."
+                    ? "This storyboard has a problem. Rerun it first."
                     : undefined
                 }
                 onClick={async () => {
@@ -470,9 +463,9 @@ export function StepDetailPanel({
           <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-900 flex items-start gap-3">
             <span className="text-lg">⚠️</span>
             <div>
-              <p className="font-bold text-amber-950">Execution may be stuck</p>
+              <p className="font-bold text-amber-950">This is taking longer than usual</p>
               <p className="mt-0.5 text-amber-900">
-                This step has been running for {formatElapsed(elapsedSeconds)}. The server may have restarted.
+                It has been working for {formatElapsed(elapsedSeconds)}. It may have stopped. Refresh the page, and if nothing changes, try again.
               </p>
             </div>
           </div>
@@ -486,12 +479,11 @@ export function StepDetailPanel({
           >
             <span className="h-2.5 w-2.5 mt-1 rounded-full bg-blue-600 animate-ping shrink-0" />
             <div>
-              <p className="font-bold">AI Audio Plan Regeneration in Progress</p>
+              <p className="font-bold">Making a new sound plan</p>
               <p className="text-blue-900 mt-0.5 leading-relaxed">
-                Re-authoring storyboard audio intentions and resolving eligible local library assets.
-                Scenes, visual beats, generated images, and voiceover are preserved.
+                Your scenes, images and voice stay the same.
                 {pendingAudioPlanRegen?.prompt
-                  ? ` Guidance: "${pendingAudioPlanRegen.prompt}"`
+                  ? ` You asked for: "${pendingAudioPlanRegen.prompt}"`
                   : ""}
               </p>
             </div>
@@ -518,28 +510,28 @@ export function StepDetailPanel({
             className="rounded-xl bg-violet-50 border border-violet-200 p-3 text-xs text-violet-900"
             data-testid="audio-plan-only-completed-banner"
           >
-            <strong>AI Audio Plan Updated:</strong> The latest Storyboard run refreshed only audio
-            intentions and asset resolution while keeping scenes, visuals, images, and voiceover intact.
+            <strong>The sound plan is updated.</strong> Your scenes, images and voice stay the same.
             {isAwaitingApproval
-              ? " Review and approve Storyboard when ready to proceed to Render."
-              : " Run or remix Render next to hear this updated plan in the final video."}
+              ? " Approve this step to continue."
+              : " Make the video again in the Render step to hear it."}
           </div>
         )}
 
         {/* Failure Error Alert */}
         {isFailed && step.error && (
           <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-xs text-red-800">
-            <span className="font-bold block mb-1">Execution Failure:</span>
-            <p className="font-mono whitespace-pre-wrap">{step.error}</p>
+            <p className="text-sm font-bold">{getStepWords(step.name).failed}</p>
+            <details className="mt-2">
+              <summary className="cursor-pointer font-semibold">Technical details</summary>
+              <p className="mt-1 font-mono whitespace-pre-wrap">{step.error}</p>
+            </details>
           </div>
         )}
 
         {/* User Prompt if set */}
         {step.user_prompt && (
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-              Revision Instruction Used
-            </span>
+            <span className="block mb-1 font-semibold text-slate-500">You asked the AI to change</span>
             <p className="text-slate-800 italic font-medium">&ldquo;{step.user_prompt}&rdquo;</p>
           </div>
         )}
@@ -548,9 +540,9 @@ export function StepDetailPanel({
         {isPending && !step.output && (
           <div className="py-14 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
             <div className="text-2xl mb-2 text-slate-400">⏳</div>
-            <p className="text-sm font-semibold text-slate-700">Not run yet</p>
+            <p className="text-sm font-semibold text-slate-700">Not started yet</p>
             <p className="text-xs text-slate-400 max-w-sm mx-auto mt-1">
-              This step has not been executed yet. Use the pipeline controls above to advance to this step.
+              This step starts after the steps before it are done.
             </p>
           </div>
         )}
@@ -558,21 +550,23 @@ export function StepDetailPanel({
         {/* Stale Step Display */}
         {isStale && (
           <div className="space-y-4">
-            <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-900 flex items-start gap-3">
-              <span className="text-lg">⏳</span>
-              <div>
-                <p className="font-bold text-amber-950">
-                  {isStoryboard && isStoryboardAudioDirectionStale
-                    ? "Storyboard Audio Direction Stale (audio_direction_stale)"
-                    : "Step Outdated"}
-                </p>
-                <p className="mt-0.5 text-amber-900">
-                  {isStoryboard && isStoryboardAudioDirectionStale
-                    ? "Characters & World audio direction changed. Existing images and narration were preserved, while storyboard audio intentions, render, and subtitles require review or regeneration."
-                    : "Outdated because an earlier step changed. It will regenerate on the next run."}
-                </p>
+            {(!isExplainedAbove || (isStoryboard && isStoryboardAudioDirectionStale)) && (
+              <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-900 flex items-start gap-3">
+                <span className="text-lg">⏳</span>
+                <div>
+                  <p className="font-bold text-amber-950">
+                    {isStoryboard && isStoryboardAudioDirectionStale
+                      ? "The sound plan is out of date"
+                      : "Something changed. Make this step again"}
+                  </p>
+                  <p className="mt-0.5 text-amber-900">
+                    {isStoryboard && isStoryboardAudioDirectionStale
+                      ? "The mood or sound changed in Characters & World. Your images and voice are kept, but the sound plan needs an update."
+                      : "An earlier step changed, so this result no longer matches it."}
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
 
             {isRender && step.output && (
               <AudioRegenerationControls
@@ -588,7 +582,7 @@ export function StepDetailPanel({
             {step.output ? (
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold">
-                  <span>⏳</span> Outdated, will be regenerated
+                  <span>⏳</span> Old version
                 </div>
                 <div
                   className={
@@ -885,12 +879,14 @@ export function StepDetailPanel({
           ) : (
             <div className="py-12 text-center rounded-xl border border-blue-100 bg-blue-50/30">
               <div className="inline-block h-6 w-6 animate-spin rounded-full border-3 border-blue-200 border-t-blue-600 mb-2" />
-              <p className="text-sm font-semibold text-blue-900">Step is running...</p>
-              <p className="text-xs text-blue-600 mt-1">Generating output for this step in the background.</p>
+              <p className="text-sm font-semibold text-blue-900">Working on it...</p>
+              <p className="text-xs text-blue-600 mt-1">The result shows here when it is ready.</p>
             </div>
           )
         )}
       </div>
+
+      {!isRunning && jobDetails}
 
       {/* Rerun Modal Dialog */}
       <RerunModal

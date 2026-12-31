@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useRef } from "react";
-import type { StepOut, StepStatus } from "@/lib/types";
+import type { StepOut } from "@/lib/types";
 import { getPipelineStepLabel } from "@/lib/types";
+import { getStepStatusLabel } from "@/lib/video-page-ui";
 
 interface StepStepperProps {
   steps: StepOut[];
@@ -12,51 +13,21 @@ interface StepStepperProps {
   onGoToCurrent: () => void;
 }
 
-function getStatusDetails(status: StepStatus | string) {
+/** Circle and text look for each status. Steps that have not started stay grey. */
+function getStatusLook(status: string): { circle: string; text: string; icon: string | null } {
   switch (status) {
     case "done":
-      return {
-        label: "done",
-        badgeBg: "bg-emerald-50 text-emerald-700 border-emerald-300",
-        icon: "✓",
-        dotColor: "bg-emerald-500",
-      };
+      return { circle: "bg-emerald-500 text-white", text: "text-slate-400", icon: "✓" };
     case "awaiting_approval":
-      return {
-        label: "review",
-        badgeBg: "bg-purple-50 text-purple-700 border-purple-300",
-        icon: "✋",
-        dotColor: "bg-purple-600 animate-pulse",
-      };
+      return { circle: "bg-indigo-600 text-white", text: "text-indigo-700", icon: null };
     case "running":
-      return {
-        label: "running",
-        badgeBg: "bg-blue-50 text-blue-700 border-blue-300",
-        icon: "⚡",
-        dotColor: "bg-blue-600 animate-ping",
-      };
+      return { circle: "bg-blue-600 text-white animate-pulse", text: "text-blue-700", icon: null };
     case "failed":
-      return {
-        label: "failed",
-        badgeBg: "bg-red-50 text-red-700 border-red-300",
-        icon: "✕",
-        dotColor: "bg-red-500",
-      };
+      return { circle: "bg-red-500 text-white", text: "text-red-700", icon: "!" };
     case "stale":
-      return {
-        label: "stale",
-        badgeBg: "bg-amber-50 text-amber-800 border-amber-300",
-        icon: "⏳",
-        dotColor: "bg-amber-500",
-      };
-    case "pending":
+      return { circle: "bg-amber-400 text-amber-950", text: "text-amber-800", icon: "↻" };
     default:
-      return {
-        label: "pending",
-        badgeBg: "bg-slate-100 text-slate-600 border-slate-300",
-        icon: "○",
-        dotColor: "bg-slate-400",
-      };
+      return { circle: "bg-slate-200 text-slate-600", text: "text-slate-400", icon: null };
   }
 }
 
@@ -94,38 +65,15 @@ export function StepStepper({
   };
 
   return (
-    <div className="space-y-2">
-      {/* Top Helper: Go to current step link when user is viewing another step */}
-      <div className="flex items-center justify-between min-h-6 px-1">
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-          Pipeline Steps
-        </span>
-
-        {shownStepName !== currentStepName && (
-          <button
-            type="button"
-            onClick={onGoToCurrent}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer transition"
-          >
-            <span>&rarr;</span>
-            <span>
-              Go to current step ({getPipelineStepLabel(currentStepName)})
-            </span>
-          </button>
-        )}
-      </div>
-
-      {/* Horizontal Stepper Row */}
+    <div className="space-y-1.5">
       <div
         role="tablist"
-        aria-label="Pipeline steps"
-        className="flex items-stretch gap-2.5 overflow-x-auto pb-2 pt-1 no-scrollbar -mx-1 px-1"
+        aria-label="Video steps"
+        className="flex items-stretch gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 no-scrollbar"
       >
         {steps.map((step, idx) => {
           const isSelected = step.name === shownStepName;
-          const isCurrent = step.name === currentStepName;
-          const { label, badgeBg, icon, dotColor } = getStatusDetails(step.status);
-          const isRunning = step.status === "running";
+          const look = getStatusLook(step.status);
 
           return (
             <button
@@ -140,53 +88,35 @@ export function StepStepper({
               tabIndex={isSelected ? 0 : -1}
               onClick={() => onSelectStep(step.name)}
               onKeyDown={(e) => handleKeyDown(e, idx)}
-              className={`flex-1 min-w-[150px] sm:min-w-[170px] shrink-0 text-left p-3.5 rounded-xl border transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                isSelected
-                  ? "bg-white border-indigo-600 ring-2 ring-indigo-500/20 shadow-sm"
-                  : "bg-white/70 hover:bg-white border-slate-200 hover:border-slate-300 shadow-2xs"
+              className={`flex min-w-[108px] flex-1 flex-col items-center gap-1 rounded-xl px-1.5 py-2.5 text-center transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                isSelected ? "bg-indigo-50 ring-1 ring-indigo-200" : "hover:bg-slate-50"
               }`}
             >
-              {/* Step Number + Active Highlight Dot */}
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <span
-                  className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-                    isSelected
-                      ? "bg-indigo-600 text-white"
-                      : "bg-slate-100 text-slate-700"
-                  }`}
-                >
-                  {step.position}
-                </span>
-
-                {isCurrent && (
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">
-                    Current
-                  </span>
-                )}
-              </div>
-
-              {/* Step Name */}
-              <div className="font-bold text-sm text-slate-900 truncate mb-2">
+              <span
+                className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${look.circle}`}
+              >
+                {look.icon ?? step.position}
+              </span>
+              <span className="text-xs font-semibold leading-tight text-slate-800">
                 {getPipelineStepLabel(step.name)}
-              </div>
-
-              {/* Status Badge with Icon + Text */}
-              <div className="flex items-center">
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badgeBg}`}
-                >
-                  {isRunning ? (
-                    <span className={`inline-block h-1.5 w-1.5 rounded-full ${dotColor}`} />
-                  ) : (
-                    <span className="font-bold leading-none">{icon}</span>
-                  )}
-                  <span>{label}</span>
-                </span>
-              </div>
+              </span>
+              <span className={`text-[11px] leading-tight ${look.text}`}>
+                {getStepStatusLabel(step.status)}
+              </span>
             </button>
           );
         })}
       </div>
+
+      {shownStepName !== currentStepName && (
+        <button
+          type="button"
+          onClick={onGoToCurrent}
+          className="px-2 text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer"
+        >
+          ← Back to {getPipelineStepLabel(currentStepName)}
+        </button>
+      )}
     </div>
   );
 }

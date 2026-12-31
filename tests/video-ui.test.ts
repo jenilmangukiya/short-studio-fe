@@ -233,17 +233,17 @@ test("11. Video detail header: compact layout, clamped description, and manually
   // 1. isPreviewExpanded defaults to false (hidden by default)
   assert.match(pageSource, /const \[isPreviewExpanded,\s*setIsPreviewExpanded\]\s*=\s*useState\(false\);/);
 
-  // 2. isDescriptionExpanded state allows clamping long prompts
-  assert.match(pageSource, /const \[isDescriptionExpanded,\s*setIsDescriptionExpanded\]\s*=\s*useState\(false\);/);
-  assert.match(pageSource, /line-clamp-2/);
-  assert.match(pageSource, /Show full brief/);
+  // 2. The description opens from a Details button in the title area, above the steps
+  assert.match(pageSource, /const \[isDetailsOpen,\s*setIsDetailsOpen\]\s*=\s*useState\(false\);/);
+  assert.ok(pageSource.indexOf('data-testid="video-details"') < pageSource.indexOf('data-testid="what-to-do-now"'));
+  assert.ok(pageSource.indexOf("{video.description}") > pageSource.indexOf('data-testid="video-details"'));
 
-  // 3. Header toggle button for Watch/Hide Video Preview
+  // 3. Watch / Hide button
   assert.match(pageSource, /setIsPreviewExpanded\(\(prev\)\s*=>\s*!prev\)/);
-  assert.match(pageSource, /Watch Video Preview/);
+  assert.match(pageSource, /▶ Watch/);
 
-  // 4. Hero section renders when expanded
-  assert.match(pageSource, /Your video is ready/);
+  // 4. The player shows only for a finished video after the user opens it
+  assert.match(pageSource, /isVideoReady && isPreviewExpanded/);
 });
 
 test("active image edits keep the video jobs query polling after the Images step settles", () => {
