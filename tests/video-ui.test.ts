@@ -243,7 +243,7 @@ test("11. Video detail header: compact layout, clamped description, and manually
   assert.match(pageSource, /Watch Video Preview/);
 
   // 4. Hero section renders when expanded
-  assert.match(pageSource, /Full Short Video Ready/);
+  assert.match(pageSource, /Your video is ready/);
 });
 
 test("active image edits keep the video jobs query polling after the Images step settles", () => {

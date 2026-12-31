@@ -398,6 +398,8 @@ export function StepDetailPanel({
                     ? "Do the images look right? Approve to continue, or use Edit Image on any image you want to change."
                     : isVoiceover
                     ? "Listen to the voice. Does it sound right? Approve to continue. To change the words, rerun the Creative step."
+                    : isRender
+                    ? "Watch your video. Happy with it? Approve to continue."
                     : "This step has finished generating and is ready for your review. You can make inline edits below or approve to proceed."}
                 </span>
               </div>
@@ -498,9 +500,9 @@ export function StepDetailPanel({
           >
             <span className="h-2.5 w-2.5 mt-1 rounded-full bg-indigo-600 animate-ping shrink-0" />
             <div>
-              <p className="font-bold">Audio-Only Lossless Remux in Progress</p>
+              <p className="font-bold">Changing the sound</p>
               <p className="text-indigo-900 mt-0.5 leading-relaxed">
-                Re-mixing soundtrack and losslessly remuxing video streams without re-rendering visuals.
+                Your video is getting its new sound. The pictures stay the same.
               </p>
             </div>
           </div>

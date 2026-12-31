@@ -288,19 +288,15 @@ export function VideoPlayer({
             </div>
             <p className="text-sm font-semibold text-slate-100">
               {isSubtitlesRunning
-                ? "Burning Synchronized Captions..."
+                ? "Adding subtitles..."
                 : isRenderRunning && isPendingAudioRemux
-                ? "Remuxing Audio Soundtrack..."
+                ? "Changing the sound..."
                 : isRenderRunning
-                ? "Rendering Video..."
-                : `Running ${runningStep?.name || "pipeline"} step...`}
+                ? "Making your video..."
+                : "Another step is running..."}
             </p>
             <p className="text-xs text-slate-400 mt-1 max-w-[230px]">
-              {isSubtitlesRunning
-                ? "Vosk and FFmpeg are aligning narration timestamps and burning subtitles into final_video_captioned.mp4."
-                : isRenderRunning && isPendingAudioRemux
-                ? "Mixing multi-bus soundtrack and losslessly remuxing existing video frames."
-                : "FFmpeg is assembling scenes and voiceover into vertical 1080x1920 MP4."}
+              The video will appear here when it is ready.
             </p>
           </div>
         )}
@@ -310,12 +306,12 @@ export function VideoPlayer({
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950 border border-amber-500/30 text-amber-200">
             <span className="text-3xl mb-2">⏳</span>
             <p className="text-sm font-bold text-amber-300">
-              {isUncaptionedMode ? "Render Output Outdated" : "Captioned Video Outdated"}
+              This video is out of date
             </p>
             <p className="text-xs text-amber-200/80 mt-1.5 max-w-[240px] leading-relaxed">
               {isUncaptionedMode
-                ? "Narration, audio, or scene data changed. Regenerate render before preview."
-                : "Narration, render, or subtitle data changed. Advance the pipeline to regenerate captioned video before playback or export."}
+                ? "Something changed in an earlier step. Run Render again to get the new video."
+                : "Something changed in an earlier step. Run the remaining steps to get the new video."}
             </p>
           </div>
         )}
@@ -326,17 +322,17 @@ export function VideoPlayer({
             <span className="text-3xl mb-2 opacity-60">⏳</span>
             <p className="text-sm font-semibold text-slate-200">
               {isUncaptionedMode
-                ? "Base Video Not Rendered Yet"
+                ? "No video yet"
                 : isRenderDone && !isSubtitlesDone
-                ? "Captioned Video Pending Subtitles Step"
-                : "Captioned Video Not Rendered Yet"}
+                ? "Subtitles are not added yet"
+                : "No video yet"}
             </p>
             <p className="text-xs text-slate-400 mt-1.5 max-w-[235px] leading-relaxed">
               {isUncaptionedMode
-                ? "Complete the Render step to generate the uncaptioned rendered video."
+                ? "It will appear here when the Render step is done."
                 : isRenderDone && !isSubtitlesDone
-                ? "Base video is rendered. Run the Subtitles step next to burn synchronized captions."
-                : "Complete the Render and Subtitles steps to generate the burned-in captioned video."}
+                ? "Run the Subtitles step next to add them."
+                : "It will appear here when the Render and Subtitles steps are done."}
             </p>
           </div>
         )}
@@ -346,12 +342,7 @@ export function VideoPlayer({
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950 text-slate-400">
             <div className="h-10 w-10 animate-spin rounded-full border-3 border-indigo-500 border-t-transparent mb-3" />
             <p className="text-sm font-semibold text-slate-200">
-              {isUncaptionedMode ? "Loading Preview Video..." : "Loading Captioned Video..."}
-            </p>
-            <p className="text-xs text-slate-500 mt-1">
-              {isUncaptionedMode
-                ? "Retrieving authoritative uncaptioned render MP4"
-                : "Retrieving authoritative burned-in captioned MP4"}
+              Loading your video...
             </p>
           </div>
         )}
@@ -362,19 +353,17 @@ export function VideoPlayer({
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950 text-slate-400">
               <div className="h-10 w-10 animate-spin rounded-full border-3 border-indigo-400 border-t-transparent mb-3" />
               <p className="text-sm font-semibold text-slate-200">
-                {useSubtitleOverlay ? "Preview video being finalized..." : "Captioned video being finalized..."}
+                Almost ready...
               </p>
               <p className="text-xs text-slate-500 mt-1 max-w-[220px]">
-                {useSubtitleOverlay
-                  ? "The base video is still being finalized. It will appear once ready."
-                  : "The burned-in captioned MP4 is still being finalized. It will appear once ready."}
+                Your video is being finished. It will appear here soon.
               </p>
             </div>
           ) : isErrorOutdated ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950 border border-amber-500/30 text-amber-200">
               <span className="text-3xl mb-2">⏳</span>
               <p className="text-sm font-bold text-amber-300">
-                {useSubtitleOverlay ? "Video Output Outdated" : "Captioned Video Outdated"}
+                This video is out of date
               </p>
               <p className="text-xs text-amber-200/80 mt-1 max-w-[240px]">
                 {errorMessage}
@@ -384,7 +373,7 @@ export function VideoPlayer({
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-slate-950 border border-red-900/50 text-red-200">
               <span className="text-3xl mb-2">⚠️</span>
               <p className="text-sm font-bold text-red-300">
-                {useSubtitleOverlay ? "Unable to load preview video" : "Unable to load captioned video"}
+                Could not load the video
               </p>
               <p className="text-xs text-red-400 mt-1 max-w-[240px]">
                 {errorMessage}
@@ -457,13 +446,12 @@ export function VideoPlayer({
                 onClick={() => handleDownload(true)}
                 disabled={downloadingType !== null || isLoading || isError}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs shadow-xs transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                title="Download authoritative captioned MP4 with permanent burned-in subtitles"
               >
                 <span>📥</span>
                 <span>
                   {downloadingType === "captioned"
-                    ? "Preparing captioned video..."
-                    : "Download Captioned Video (MP4)"}
+                    ? "Preparing..."
+                    : "Download with subtitles"}
                 </span>
               </button>
             )}
@@ -474,10 +462,9 @@ export function VideoPlayer({
                 type="button"
                 onClick={() => handleDownload(false)}
                 disabled={downloadingType !== null}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-xs border border-slate-700 transition disabled:opacity-50 cursor-pointer"
-                title="Download authoritative clean uncaptioned MP4 without burned-in subtitles"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 font-medium text-xs border border-slate-300 transition disabled:opacity-50 cursor-pointer"
               >
-                <span>{downloadingType === "original" ? "Preparing clean..." : "Clean (No Subs)"}</span>
+                <span>{downloadingType === "original" ? "Preparing..." : "Download without subtitles"}</span>
               </button>
             )}
           </div>

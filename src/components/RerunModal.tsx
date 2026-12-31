@@ -24,15 +24,20 @@ export function RerunModal({
 
   if (!isOpen) return null;
 
-  // The voiceover step reads the scenes as written and ignores instructions
-  const isVoiceover = stepName.toLowerCase() === "voiceover";
+  // These steps only use earlier results and ignore typed instructions
+  const noInstructionsNote = {
+    voiceover:
+      "This reads your current scenes out loud again. If the words and voice settings are the same, you will get the same recording. To change the words, rerun the Creative step instead.",
+    render:
+      "This puts the video together again from your current images, voice and sound. To change any of those, go back to that step.",
+  }[stepName.toLowerCase()];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      await onConfirm(isVoiceover ? undefined : prompt.trim() || undefined);
+      await onConfirm(noInstructionsNote ? undefined : prompt.trim() || undefined);
       setPrompt("");
       onClose();
     } catch (err) {
@@ -88,11 +93,8 @@ export function RerunModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {isVoiceover ? (
-            <p className="text-sm text-slate-600 leading-relaxed">
-              This reads your current scenes out loud again. If the words and voice settings are the same, you will get
-              the same recording. To change the words, rerun the Creative step instead.
-            </p>
+          {noInstructionsNote ? (
+            <p className="text-sm text-slate-600 leading-relaxed">{noInstructionsNote}</p>
           ) : (
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">

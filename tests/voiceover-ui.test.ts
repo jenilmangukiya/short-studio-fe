@@ -23,8 +23,8 @@ test("voiceover summary leaves out unknown and normal values", () => {
   assert.equal(getVoiceoverSummary(null, 0), "");
 });
 
-test("voiceover hides technical data and does not offer instructions the step ignores", () => {
+test("voiceover hides technical data, and voiceover and render do not offer instructions they ignore", () => {
   assert.match(read("VoiceoverOutputView.tsx"), /<details[^>]*data-testid="voiceover-technical-details"/);
-  assert.match(read("RerunModal.tsx"), /isVoiceover \? \(/);
-  assert.match(read("RerunModal.tsx"), /onConfirm\(isVoiceover \? undefined/);
+  assert.match(read("RerunModal.tsx"), /noInstructionsNote = \{\s*voiceover:[\s\S]*render:/);
+  assert.match(read("RerunModal.tsx"), /onConfirm\(noInstructionsNote \? undefined/);
 });

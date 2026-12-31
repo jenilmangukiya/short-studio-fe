@@ -206,19 +206,16 @@ export const AUDIO_REGENERATION_MODE_INFO: Record<
   { label: string; description: string }
 > = {
   remix: {
-    label: "Remix Audio",
-    description:
-      "Re-mixes the current resolved soundtrack with updated loudness, ducking, and limiting, then losslessly remuxes the video without re-rendering frames or changing selected assets.",
+    label: "Mix the sound again",
+    description: "Uses the same sounds and balances how loud they are against the voice again.",
   },
   re_resolve: {
-    label: "Re-select Audio Assets",
-    description:
-      "Re-evaluates the verified local audio library for every intention (may select the same asset if it remains the best match) and losslessly remuxes the video.",
+    label: "Choose sounds again",
+    description: "Looks through your sound library again. It may pick the same sounds if they still fit best.",
   },
   update_intentions: {
-    label: "Save & Regenerate Audio",
-    description:
-      "Saves your edited audio intentions, resolves matching assets on the server, mixes the soundtrack, and losslessly remuxes the video without re-rendering frames.",
+    label: "Save and update the sound",
+    description: "Saves your sound changes and puts them in the video.",
   },
 };
 

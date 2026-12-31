@@ -755,9 +755,9 @@ test("Phase 3F — Invalidation evaluation and beat motion editing regression", 
 });
 
 test("Phase 3F — Component source verification for duplicate-submit guard, stale blocking, and telemetry", () => {
-  assert.equal(AUDIO_REGENERATION_MODE_INFO.remix.label, "Remix Audio");
-  assert.equal(AUDIO_REGENERATION_MODE_INFO.re_resolve.label, "Re-select Audio Assets");
-  assert.equal(AUDIO_REGENERATION_MODE_INFO.update_intentions.label, "Save & Regenerate Audio");
+  assert.equal(AUDIO_REGENERATION_MODE_INFO.remix.label, "Mix the sound again");
+  assert.equal(AUDIO_REGENERATION_MODE_INFO.re_resolve.label, "Choose sounds again");
+  assert.equal(AUDIO_REGENERATION_MODE_INFO.update_intentions.label, "Save and update the sound");
 
   const regenSrc = fs.readFileSync(
     path.resolve("src/components/AudioRegenerationControls.tsx"),

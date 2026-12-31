@@ -790,10 +790,10 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                   <span className="text-xl">🎉</span>
                   <div>
                     <h3 className="font-bold text-slate-900 text-sm">
-                      Full Short Video Ready
+                      Your video is ready
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      Stitched 1080x1920 vertical video with Kokoro audio, AI visuals &amp; burned-in captions (final_video_captioned.mp4).
+                      Watch it here or download it.
                     </p>
                   </div>
                 </div>

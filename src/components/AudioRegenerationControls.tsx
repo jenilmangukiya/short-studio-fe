@@ -68,17 +68,17 @@ export function AudioRegenerationControls({
     submittingMode === null;
 
   const getDisabledReason = (): string | null => {
-    if (isAnyRunning) return "Wait for the active pipeline job to finish before regenerating audio.";
+    if (isAnyRunning) return "Another step is running. Wait for it to finish first.";
     if (isAudioDirectionStale) {
-      return "Storyboard audio direction is stale (audio_direction_stale). Use Update sound with AI before audio-only remixing/re-selection.";
+      return "The sound plan is out of date. Go to Storyboard, open Music and sound, and use Update sound with AI first.";
     }
     if (isStoryboardInvalid || hasValidationErrors) {
-      return "Fix storyboard or audio intention validation errors before regenerating audio.";
+      return "The storyboard has problems that must be fixed first.";
     }
-    if (!hasImagesDone) return "Completed Images step is required for audio-only regeneration.";
-    if (!hasVoiceoverDone) return "Completed Voiceover step is required for audio-only regeneration.";
+    if (!hasImagesDone) return "Finish and approve the Images step first.";
+    if (!hasVoiceoverDone) return "Finish and approve the Voiceover step first.";
     if (!hasRenderOutput) {
-      return "An existing Render output is required before audio-only remuxing can run. Run a standard render first.";
+      return "Make the video once first. Then you can change only the sound.";
     }
     return null;
   };
@@ -121,7 +121,7 @@ export function AudioRegenerationControls({
       ]);
 
       setSuccessBanner(
-        `${AUDIO_REGENERATION_MODE_INFO[mode].label} queued (HTTP 202). Tracking background remux job...`
+        "Started. Your video is getting its new sound."
       );
       onRegenerated?.(updatedVideo, mode);
     } catch (err) {
@@ -154,16 +154,14 @@ export function AudioRegenerationControls({
 
   return (
     <div
-      className="rounded-xl border border-indigo-200/80 bg-indigo-50/30 p-4 space-y-3 text-xs"
+      className="space-y-3 text-xs"
       data-testid="audio-regeneration-controls"
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h4 className="text-xs font-bold text-slate-900">
-            Lossless Audio-Only Regeneration
-          </h4>
-          <p className="text-[11px] text-slate-600 mt-0.5">
-            Remixes or re-selects soundtrack audio and remuxes existing video frames (<code className="font-mono">-c:v copy</code>) without re-rendering visuals. Re-selection may keep the same asset if it remains the best eligible match.
+          <h4 className="text-sm font-bold text-slate-900">Change only the sound</h4>
+          <p className="text-xs text-slate-600 mt-0.5">
+            The pictures and voice stay the same. Subtitles will need to be made again.
           </p>
         </div>
       </div>
@@ -187,7 +185,7 @@ export function AudioRegenerationControls({
                 className="shrink-0 px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                 data-testid="explicit-standard-render-btn"
               >
-                {isTriggeringRender ? "Starting Render..." : "Run Standard Full Render"}
+                {isTriggeringRender ? "Starting..." : "Make the whole video"}
               </button>
             )}
         </div>
@@ -218,8 +216,8 @@ export function AudioRegenerationControls({
             <div>
               <p className="font-bold text-rose-950">
                 {errorBanner.isConflict
-                  ? "Audio-Only Regeneration Unavailable (409)"
-                  : "Audio Regeneration Failed"}
+                  ? "This can't run right now"
+                  : "The sound could not be changed"}
               </p>
               <p className="mt-0.5 text-rose-800">{errorBanner.message}</p>
             </div>
@@ -234,7 +232,7 @@ export function AudioRegenerationControls({
           {errorBanner.isConflict && onTriggerStandardRender && !isAnyRunning && (
             <div className="pt-1 border-t border-rose-200/80 flex items-center justify-between gap-2">
               <span className="text-[11px] text-rose-800">
-                Full visual re-render is never triggered automatically. You can start one explicitly:
+                You can make the whole video again instead:
               </span>
               <button
                 type="button"
@@ -243,7 +241,7 @@ export function AudioRegenerationControls({
                 className="shrink-0 px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                 data-testid="conflict-standard-render-btn"
               >
-                {isTriggeringRender ? "Starting..." : "Run Standard Full Render"}
+                {isTriggeringRender ? "Starting..." : "Make the whole video"}
               </button>
             </div>
           )}
@@ -269,7 +267,7 @@ export function AudioRegenerationControls({
               data-testid="btn-regen-update-intentions"
             >
               {submittingMode === "update_intentions"
-                ? "Queuing..."
+                ? "Starting..."
                 : AUDIO_REGENERATION_MODE_INFO.update_intentions.label}
             </button>
           </div>
@@ -280,11 +278,9 @@ export function AudioRegenerationControls({
             <p className="font-bold text-slate-900">
               {AUDIO_REGENERATION_MODE_INFO.remix.label}
             </p>
-            {!compact && (
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                {AUDIO_REGENERATION_MODE_INFO.remix.description}
-              </p>
-            )}
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {AUDIO_REGENERATION_MODE_INFO.remix.description}
+            </p>
           </div>
           <button
             type="button"
@@ -292,14 +288,14 @@ export function AudioRegenerationControls({
             disabled={!canRemux || hasUnsavedIntentions}
             title={
               hasUnsavedIntentions
-                ? "Save or discard unsaved audio intention edits before remixing."
+                ? "Save or discard your sound changes first."
                 : undefined
             }
             className="w-full px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid="btn-regen-remix"
           >
             {submittingMode === "remix"
-              ? "Queuing..."
+              ? "Starting..."
               : AUDIO_REGENERATION_MODE_INFO.remix.label}
           </button>
         </div>
@@ -309,11 +305,9 @@ export function AudioRegenerationControls({
             <p className="font-bold text-slate-900">
               {AUDIO_REGENERATION_MODE_INFO.re_resolve.label}
             </p>
-            {!compact && (
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                {AUDIO_REGENERATION_MODE_INFO.re_resolve.description}
-              </p>
-            )}
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {AUDIO_REGENERATION_MODE_INFO.re_resolve.description}
+            </p>
           </div>
           <button
             type="button"
@@ -321,14 +315,14 @@ export function AudioRegenerationControls({
             disabled={!canRemux || hasUnsavedIntentions}
             title={
               hasUnsavedIntentions
-                ? "Save or discard unsaved audio intention edits before re-selecting assets."
+                ? "Save or discard your sound changes first."
                 : undefined
             }
             className="w-full px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-semibold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid="btn-regen-re-resolve"
           >
             {submittingMode === "re_resolve"
-              ? "Queuing..."
+              ? "Starting..."
               : AUDIO_REGENERATION_MODE_INFO.re_resolve.label}
           </button>
         </div>
