@@ -124,7 +124,7 @@ export function AudioPlanRegenerateControls({
             )}
           </div>
           <p className="text-[11px] text-slate-600 leading-relaxed">
-            Uses your current Video Bible audio direction, scenes, and narration to
+            Uses your current Characters & World audio direction, scenes, and narration to
             re-author AI audio intentions and server asset resolution{" "}
             <strong className="font-semibold text-slate-800">without</strong>{" "}
             touching scenes, visual prompts, generated images, camera motion, or

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { getPipelineStepLabel } from "@/lib/types";
 
 interface RerunModalProps {
   stepName: string;
@@ -43,7 +44,7 @@ export function RerunModal({
       <div className="w-full max-w-md bg-white rounded-xl shadow-xl border border-slate-200 p-6">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
           <h3 className="text-base font-bold text-slate-900">
-            Rerun Step: <span className="capitalize text-indigo-600">{stepName}</span>
+            Rerun Step: <span className="text-indigo-600">{getPipelineStepLabel(stepName)}</span>
           </h3>
           <button
             type="button"

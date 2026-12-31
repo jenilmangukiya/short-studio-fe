@@ -19,7 +19,7 @@ export interface JobStatusView {
 }
 
 const stageLabels: Record<string, string> = {
-  creative: "Creative", video_bible: "Video Bible", storyboard: "Storyboard", images: "Images",
+  creative: "Creative", video_bible: "Characters & World", storyboard: "Storyboard", images: "Images",
   voiceover: "Voiceover", render: "Render", subtitles: "Subtitles", subtitle: "Subtitles",
   script: "Script", creative_direction: "Creative Direction",
 };

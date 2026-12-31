@@ -348,8 +348,8 @@ export function getMusicDecisionDisplay(
   switch (decision) {
     case "use_video_bible_music":
       return {
-        label: "Use Video Bible Music",
-        description: "Background music cue(s) promoted from Video Bible musical direction.",
+        label: "Use Characters & World Music",
+        description: "Background music cue(s) promoted from Characters & World musical direction.",
         badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
       };
     case "custom_music":
@@ -361,7 +361,7 @@ export function getMusicDecisionDisplay(
     case "omit_music":
       return {
         label: "Omit Music",
-        description: "Music explicitly omitted for this storyboard (Video Bible music suppressed).",
+        description: "Music explicitly omitted for this storyboard (Characters & World music suppressed).",
         badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
       };
     default:
@@ -482,7 +482,7 @@ export function resolveStoryboardAudioPlanDiagnostics(params: {
   if (isAudioDirectionStale) {
     return {
       stateKind: "stale_direction",
-      headline: "Video Bible Audio Direction Changed — Audio Plan Outdated",
+      headline: "Characters & World Audio Direction Changed — Audio Plan Outdated",
       explanation:
         "Existing scenes, images, motion, and voiceover are preserved, but previous audio intentions are stale until regenerated.",
       badgeLabel: "Stale Audio Direction",

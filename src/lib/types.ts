@@ -147,6 +147,7 @@ export function isLegacyCreativeStepName(stepName: string): boolean {
 export function getPipelineStepLabel(stepName: string): string {
   if (stepName === "creative") return "Creative";
   if (stepName === "creative_direction") return "Creative Direction";
+  if (stepName === "video_bible") return "Characters & World";
   return stepName.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase());
 }
 

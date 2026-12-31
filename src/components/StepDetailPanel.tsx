@@ -9,7 +9,6 @@ import type {
   StepOut,
   StepStatus,
   StoryboardScene,
-  VideoBibleOutput,
   VoiceoverItem,
 } from "@/lib/types";
 import { getPipelineStepLabel, isLegacyCreativeStepName } from "@/lib/types";
@@ -283,18 +282,18 @@ export function StepDetailPanel({
       {/* Panel Header */}
       <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 bg-slate-50/50">
         <div className="flex items-center gap-3.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold text-sm shadow-xs">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold text-sm shadow-xs">
             {step.position}
           </div>
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <h2 className="text-lg font-bold text-slate-900">{getPipelineStepLabel(step.name)} Stage</h2>
               <span
                 className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider border ${getBadgeStyle(
                   step.status
                 )}`}
               >
-                {step.status}
+                {step.status.replace(/_/g, " ")}
               </span>
             </div>
 
@@ -391,6 +390,8 @@ export function StepDetailPanel({
                 <span>
                   {isCreative
                     ? "Your story is ready to review. Approve it to continue, or use Rerun Step to tell the AI what to change."
+                    : isVideoBible
+                    ? "Do the people, places and mood look right? Approve to continue, or use Rerun Step to tell the AI what to change."
                     : "This step has finished generating and is ready for your review. You can make inline edits below or approve to proceed."}
                 </span>
               </div>
@@ -554,7 +555,7 @@ export function StepDetailPanel({
                 </p>
                 <p className="mt-0.5 text-amber-900">
                   {isStoryboard && isStoryboardAudioDirectionStale
-                    ? "Video Bible audio direction changed. Existing images and narration were preserved, while storyboard audio intentions, render, and subtitles require review or regeneration."
+                    ? "Characters & World audio direction changed. Existing images and narration were preserved, while storyboard audio intentions, render, and subtitles require review or regeneration."
                     : "Outdated because an earlier step changed. It will regenerate on the next run."}
                 </p>
               </div>
@@ -609,7 +610,6 @@ export function StepDetailPanel({
                       isMock={isMock}
                       isStale={true}
                       visualStyleSnapshot={visualStyleSnapshot}
-                      isStoryboardAudioDirectionStale={isStoryboardAudioDirectionStale}
                     />
                   ) : isStoryboard ? (
                     <StoryboardOutputView
@@ -714,20 +714,6 @@ export function StepDetailPanel({
                 isMock={isMock}
                 isStale={false}
                 visualStyleSnapshot={visualStyleSnapshot}
-                isSaving={isUpdating}
-                isStoryboardAudioDirectionStale={isStoryboardAudioDirectionStale}
-                onSaveAudioDirection={async (updatedVideoBible: VideoBibleOutput) => {
-                  setIsUpdating(true);
-                  try {
-                    await onUpdateContent?.(
-                      step.name,
-                      { video_bible: updatedVideoBible as unknown as Record<string, unknown> },
-                      "Inline Video Bible audio direction update"
-                    );
-                  } finally {
-                    setIsUpdating(false);
-                  }
-                }}
               />
             ) : isStoryboard ? (
               <StoryboardOutputView

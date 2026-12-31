@@ -137,7 +137,7 @@ function ChangeVisualStyleModalDialog({
           <p className="text-amber-800 leading-relaxed text-[11px]">
             Changing visual style recomposes visual prompts for all storyboard scenes and
             invalidates existing scene images, render animations, and captioned video.
-            Creative brief, script, Video Bible, and voiceover audio are safely preserved.
+            Creative brief, script, Characters & World, and voiceover audio are safely preserved.
           </p>
         </div>
 

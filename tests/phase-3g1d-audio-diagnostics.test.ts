@@ -147,7 +147,7 @@ test("Phase 3G.1D — degraded planning fallback surfaces exact fallback reason 
       intention: musIntention,
       status: "resolved",
       selected_asset_id: "mus_dark_drone_01",
-      selection_rationale: "Fallback Video Bible music resolved",
+      selection_rationale: "Fallback Characters & World music resolved",
       used_creative_substitution: false,
       quality_warnings: [],
       discovery_attempted: false,
@@ -233,7 +233,7 @@ test("Phase 3G.1D — explicit music and sound design decision labels avoid raw 
   const useVb = getMusicDecisionDisplay("use_video_bible_music")!;
   const custom = getMusicDecisionDisplay("custom_music")!;
   assert.equal(omit.label, "Omit Music");
-  assert.equal(useVb.label, "Use Video Bible Music");
+  assert.equal(useVb.label, "Use Characters & World Music");
   assert.equal(custom.label, "Custom Music");
 
   const planned = getSoundDesignDecisionDisplay("planned_cues")!;

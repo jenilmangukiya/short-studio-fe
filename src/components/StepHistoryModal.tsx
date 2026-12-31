@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { StepRevision } from "@/lib/types";
+import { getPipelineStepLabel } from "@/lib/types";
 import { getCreativePackage } from "@/lib/creative-ui";
 
 interface StepHistoryModalProps {
@@ -76,7 +77,7 @@ export function StepHistoryModal({
     const confirmed = window.confirm(
       stepName === "creative"
         ? `Restore the complete Creative package (narration and creative direction) to version ${version}? Downstream steps will become stale and need to be re-run.`
-        : `Rollback step "${stepName}" to version ${version}? Downstream steps will become stale and will need to be re-run.`
+        : `Rollback step "${getPipelineStepLabel(stepName)}" to version ${version}? Downstream steps will become stale and will need to be re-run.`
     );
     if (!confirmed) return;
 
@@ -99,7 +100,7 @@ export function StepHistoryModal({
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
           <div className="flex items-center gap-2">
             <span className="text-base font-bold text-slate-900">
-              Version History: <span className="capitalize text-indigo-600">{stepName}</span>
+              Version History: <span className="text-indigo-600">{getPipelineStepLabel(stepName)}</span>
             </span>
             <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-semibold">
               {revisions.length} {revisions.length === 1 ? "version" : "versions"}

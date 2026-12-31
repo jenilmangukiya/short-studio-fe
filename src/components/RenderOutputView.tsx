@@ -297,7 +297,7 @@ export function RenderOutputView({
         isStale={isStale || isAudioDirectionStale}
         staleReason={
           isAudioDirectionStale
-            ? "Video Bible audio direction changed; regenerate the AI audio plan and re-render or remix to see the updated soundtrack."
+            ? "Characters & World audio direction changed; regenerate the AI audio plan and re-render or remix to see the updated soundtrack."
             : isStale
             ? "Render output is stale relative to current storyboard/voiceover/audio inputs."
             : undefined

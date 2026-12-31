@@ -4,10 +4,11 @@ import { CollapsibleJson } from "./CollapsibleJson";
 interface TechnicalDetailsProps {
   output: unknown;
   meta?: ScriptStepOutput["meta"] | CreativeGenerationMeta;
+  isMock?: boolean;
 }
 
 /** Model, token and raw output details, closed until the user opens them. */
-export function TechnicalDetails({ output, meta }: TechnicalDetailsProps) {
+export function TechnicalDetails({ output, meta, isMock }: TechnicalDetailsProps) {
   return (
     <details className="rounded-xl border border-slate-200 bg-white" data-testid="technical-details">
       <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">
@@ -34,22 +35,22 @@ export function TechnicalDetails({ output, meta }: TechnicalDetailsProps) {
               <div>
                 <span className="text-slate-400 block">Tokens (In / Out):</span>
                 <span className="font-medium text-slate-800">
-                  {meta.input_tokens ?? 0} / {meta.output_tokens ?? 0}
+                  {meta.input_tokens ?? "N/A"} / {meta.output_tokens ?? "N/A"}
                 </span>
               </div>
               <div>
                 <span className="text-slate-400 block">Reasoning Tokens:</span>
-                <span className="font-medium text-slate-800">{meta.reasoning_tokens ?? 0}</span>
+                <span className="font-medium text-slate-800">{meta.reasoning_tokens ?? "N/A"}</span>
               </div>
               <div>
                 <span className="text-slate-400 block">Attempts:</span>
-                <span className="font-medium text-slate-800">{meta.attempts ?? 1}</span>
+                <span className="font-medium text-slate-800">{meta.attempts ?? "N/A"}</span>
               </div>
             </div>
           </div>
         )}
         {meta && <CollapsibleJson data={meta} label="Generation Metadata" />}
-        <CollapsibleJson data={output} label="Raw Output" />
+        <CollapsibleJson data={output} mock={isMock} label="Raw Output" />
       </div>
     </details>
   );

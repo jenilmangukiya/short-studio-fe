@@ -122,7 +122,7 @@ function AudioIntentionCard({
             </span>
             {isSynthesizedFromBible && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                From Video Bible Direction
+                From Characters & World Direction
               </span>
             )}
             {statusInfo && !isAudioDirectionStale && (
@@ -227,7 +227,7 @@ function AudioIntentionCard({
 
           {isAudioDirectionStale ? (
             <p className="text-amber-800 italic">
-              Previous selection hidden as current — Video Bible audio direction changed.
+              Previous selection hidden as current — Characters & World audio direction changed.
             </p>
           ) : !resolved ? (
             <p className="text-slate-400 italic">
@@ -729,7 +729,7 @@ export function StoryboardAudioSection({
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
             <div className="space-y-1">
               <p className="font-bold text-amber-950">
-                Video Bible Audio Direction Changed — Audio Intentions Require Review or Regeneration
+                Characters & World Audio Direction Changed — Audio Intentions Require Review or Regeneration
               </p>
               <p className="text-amber-900 leading-relaxed">
                 Existing scenes, generated images, camera motion, and voiceover narration were preserved. The previous audio plan is marked stale (<code className="font-mono">audio_direction_stale</code>) and is no longer treated as current, so audio-only remixing/re-selection and stale downloads are blocked until AI audio planning is regenerated.
@@ -980,7 +980,7 @@ export function StoryboardAudioSection({
             Outdated Previous Audio Resolution ({resolvedAudioPlan.items.length} items — Stale, Not Current)
           </summary>
           <p className="text-[11px] text-amber-800 mt-1.5">
-            This resolution snapshot predates the latest Video Bible audio direction edit and cannot be submitted for audio-only remixing.
+            This resolution snapshot predates the latest Characters & World audio direction edit and cannot be submitted for audio-only remixing.
           </p>
         </details>
       )}
