@@ -198,6 +198,7 @@ export function VideoBibleOutputView({
                   label="Type"
                   value={environment.environment_type && getEnvironmentTypeLabel(environment.environment_type)}
                 />
+                <Detail label="Colours" value={environment.surface_colors} />
                 <Detail label="Layout" value={environment.spatial_layout} />
                 <Detail label="Lighting" value={environment.lighting_setup} />
                 <Detail label="Always there" value={environment.persistent_props} />

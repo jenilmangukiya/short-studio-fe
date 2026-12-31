@@ -1107,6 +1107,7 @@ export interface EnvironmentEntity {
   spatial_layout: string;
   lighting_setup: string;
   persistent_props?: string[];
+  surface_colors?: string;
   time_of_day?: string;
   environment_type?: EnvironmentType;
 }
