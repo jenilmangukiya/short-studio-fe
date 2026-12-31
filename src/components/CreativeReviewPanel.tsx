@@ -1,33 +1,27 @@
 "use client";
 
-import type { CreativePackageOutput, ScriptContent } from "@/lib/types";
-import { buildCreativePackageEdit, getCreativePackage } from "@/lib/creative-ui";
+import { getCreativePackage } from "@/lib/creative-ui";
 import { CollapsibleJson } from "./CollapsibleJson";
 import { CreativeDirectionOutputView } from "./CreativeDirectionOutputView";
 import { ScriptOutputView } from "./ScriptOutputView";
+import { TechnicalDetails } from "./TechnicalDetails";
 
 interface CreativeReviewPanelProps {
   output: unknown;
   isMock?: boolean;
   isStale?: boolean;
-  isSaving?: boolean;
   visualStyleSnapshot?: Record<string, unknown> | null;
   durationMode?: "auto" | "manual";
   requestedDuration?: number | null;
-  onSavePackage?: (
-    output: Pick<CreativePackageOutput, "script" | "creative_direction">
-  ) => Promise<void>;
 }
 
 export function CreativeReviewPanel({
   output,
   isMock = false,
   isStale = false,
-  isSaving = false,
   visualStyleSnapshot,
   durationMode,
   requestedDuration,
-  onSavePackage,
 }: CreativeReviewPanelProps) {
   const creativePackage = getCreativePackage(output);
 
@@ -48,14 +42,7 @@ export function CreativeReviewPanel({
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
           Generated story
         </h3>
-        <ScriptOutputView
-          output={creativePackage}
-          isSaving={isSaving}
-          onSave={onSavePackage
-            ? async (updated: Partial<ScriptContent>) =>
-                onSavePackage(buildCreativePackageEdit(creativePackage, updated))
-            : undefined}
-        />
+        <ScriptOutputView output={creativePackage} showTechnicalDetails={false} />
       </div>
 
       <details className="rounded-xl border border-slate-200 bg-white">
@@ -74,16 +61,7 @@ export function CreativeReviewPanel({
         </div>
       </details>
 
-      {creativePackage.meta && (
-        <details className="rounded-xl border border-slate-200 bg-white">
-          <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">
-            Generation metadata
-          </summary>
-          <div className="border-t border-slate-100 p-4">
-            <CollapsibleJson data={creativePackage.meta} label="Generation Metadata" />
-          </div>
-        </details>
-      )}
+      <TechnicalDetails output={creativePackage} meta={creativePackage.meta} />
     </div>
   );
 }

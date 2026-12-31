@@ -389,7 +389,9 @@ export function StepDetailPanel({
               <div>
                 <span className="font-bold text-purple-950">Awaiting your approval: </span>
                 <span>
-                  This step has finished generating and is ready for your review. You can make inline edits below or approve to proceed.
+                  {isCreative
+                    ? "Your story is ready to review. Approve it to continue, or use Rerun Step to tell the AI what to change."
+                    : "This step has finished generating and is ready for your review. You can make inline edits below or approve to proceed."}
                 </span>
               </div>
             </div>
@@ -691,22 +693,9 @@ export function StepDetailPanel({
                 output={step.output}
                 isMock={isMock}
                 isStale={false}
-                isSaving={isUpdating}
                 visualStyleSnapshot={visualStyleSnapshot}
                 durationMode={durationMode}
                 requestedDuration={targetDuration}
-                onSavePackage={async (updatedPackage) => {
-                  setIsUpdating(true);
-                  try {
-                    await onUpdateContent?.(
-                      step.name,
-                      updatedPackage as unknown as Record<string, unknown>,
-                      "Inline Creative package revision"
-                    );
-                  } finally {
-                    setIsUpdating(false);
-                  }
-                }}
               />
             ) : isCreativeDirection ? (
               <CreativeDirectionOutputView

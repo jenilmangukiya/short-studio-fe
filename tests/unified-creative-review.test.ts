@@ -8,7 +8,6 @@ import {
   type StepOut,
 } from "../src/lib/types.ts";
 import {
-  buildCreativePackageEdit,
   getCreativeDurationSummary,
   getCreativePackage,
   getCreativeParts,
@@ -73,7 +72,7 @@ test("new videos use seven canonical stages while legacy step names remain reada
   assert.equal(ALL_PIPELINE_STEP_NAMES.includes("creative_direction"), true);
 });
 
-test("unified review reads the complete package and prepares package-aware edits", () => {
+test("unified review reads the complete package", () => {
   const creativePackage = makePackage();
   const steps = [makeStep("creative", "awaiting_approval", creativePackage)];
   const parts = getCreativeParts(steps);
@@ -82,13 +81,6 @@ test("unified review reads the complete package and prepares package-aware edits
   assert.equal(parts.creativeDirection?.format_archetype, "mystery_investigation");
   assert.equal(getNarrationFromSteps(steps), creativePackage.script.narration);
   assert.equal(getCreativePackage(creativePackage)?.meta?.generation_id, "synthetic-test-only");
-
-  const edit = buildCreativePackageEdit(creativePackage, {
-    narration: "Every letter from tomorrow arrived with one warning. Then the next letter was blank.",
-  });
-  assert.match(edit.script.narration ?? "", /the next letter was blank/);
-  assert.deepEqual(edit.script.claims_to_verify, []);
-  assert.deepEqual(edit.creative_direction, creativePackage.creative_direction);
 });
 
 test("duration summary uses package metadata, preserves manual precedence, and withholds stale values", () => {
@@ -151,7 +143,7 @@ test("creative revision snapshots retain narration and matching direction in one
   assert.deepEqual(restored?.creative_direction, snapshot.creative_direction);
 });
 
-test("unified review lifecycle uses the creative package endpoints and package-aware editing", () => {
+test("unified review lifecycle uses the creative package endpoints without manual script editing", () => {
   const pageSource = readFileSync(new URL("../src/app/videos/[id]/page.tsx", import.meta.url), "utf8");
   const detailSource = readFileSync(new URL("../src/components/StepDetailPanel.tsx", import.meta.url), "utf8");
   const historySource = readFileSync(new URL("../src/components/StepHistoryModal.tsx", import.meta.url), "utf8");
@@ -160,8 +152,9 @@ test("unified review lifecycle uses the creative package endpoints and package-a
   assert.match(pageSource, /if \(stepName === "creative"\) await api\.videos\.next\(videoId\)/);
   assert.match(pageSource, /api\.videos\.approveStep\(videoId, stepName, autoAdvance\)/);
   assert.match(pageSource, /api\.videos\.rollbackStep\(videoId, stepName, version\)/);
-  assert.match(detailSource, /onSavePackage/);
-  assert.match(detailSource, /updatedPackage as unknown as Record<string, unknown>/);
+  const scriptSource = readFileSync(new URL("../src/components/ScriptOutputView.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(detailSource, /onSavePackage/);
+  assert.doesNotMatch(scriptSource, /Edit Script|<textarea|<input/);
   assert.match(historySource, /Restore the complete Creative package/);
   assert.match(historySource, /getCreativePackage\(rev\.output\)/);
   assert.match(historySource, /matching creative guidance together/);

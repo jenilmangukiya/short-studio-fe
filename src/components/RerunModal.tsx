@@ -97,12 +97,12 @@ export function RerunModal({
             />
             {stepName.toLowerCase() === "storyboard" && (
               <p className="mt-1.5 text-xs text-slate-500">
-                Describe visual changes only (for example: make scene 3 a close-up). To change the words, rerun or edit the script step instead.
+                Describe visual changes only (for example: make scene 3 a close-up). To change the words, rerun the Creative step instead.
               </p>
             )}
             {stepName.toLowerCase() === "creative" && (
               <p className="mt-1.5 text-xs text-slate-500">
-                This regenerates the narration and matching creative guidance together. The instruction is optional.
+                Tell the AI what to change in the story. It rewrites the narration and matching creative guidance together. Leave this empty to get a new version.
               </p>
             )}
           </div>

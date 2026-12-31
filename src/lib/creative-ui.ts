@@ -125,14 +125,3 @@ export function getCreativeDurationSummary(
     creativeStatus,
   };
 }
-
-/** Build the package-aware edit body accepted by the backend. */
-export function buildCreativePackageEdit(
-  creativePackage: CreativePackageOutput,
-  scriptPatch: Partial<ScriptContent>
-): Pick<CreativePackageOutput, "script" | "creative_direction"> {
-  return {
-    script: { ...creativePackage.script, ...scriptPatch },
-    creative_direction: creativePackage.creative_direction,
-  };
-}
