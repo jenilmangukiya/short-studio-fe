@@ -392,6 +392,8 @@ export function StepDetailPanel({
                     ? "Your story is ready to review. Approve it to continue, or use Rerun Step to tell the AI what to change."
                     : isVideoBible
                     ? "Do the people, places and mood look right? Approve to continue, or use Rerun Step to tell the AI what to change."
+                    : isStoryboard
+                    ? "Read through the scenes. Do the words and pictures match your story? Approve to continue, or use Rerun Step to tell the AI what to change."
                     : "This step has finished generating and is ready for your review. You can make inline edits below or approve to proceed."}
                 </span>
               </div>
