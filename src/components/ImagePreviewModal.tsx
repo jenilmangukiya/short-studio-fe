@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import type { ImageItem } from "@/lib/types";
+import { getImageLabel } from "@/lib/images-ui";
 import { AuthenticatedImage, useAuthenticatedImage } from "./AuthenticatedImage";
 
 interface ImagePreviewModalProps {
@@ -131,13 +132,13 @@ export function ImagePreviewModal({
 
   if (!isOpen) return null;
 
-  const shortHash = item.prompt_hash ? item.prompt_hash.slice(0, 8) : "";
+  const label = getImageLabel(item, allItems);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Image preview for Scene ${item.index}`}
+      aria-label={`Image preview for ${label}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -168,7 +169,7 @@ export function ImagePreviewModal({
               status={item.status}
               hasFile={Boolean(item.file)}
               isStale={isStale}
-              alt={`Scene ${item.index}${beatId ? ` Beat ${beatId}` : ""} generated image`}
+              alt={label}
               aspectRatio="aspect-[9/16]"
               className="rounded-xl shadow-2xl border border-slate-800/80 w-full"
               imgClassName="w-full h-full object-contain"
@@ -181,8 +182,8 @@ export function ImagePreviewModal({
             <button
               type="button"
               onClick={handlePrev}
-              title={`Previous: Scene ${prevItem.index}`}
-              aria-label="Previous scene"
+              title={`Previous: ${getImageLabel(prevItem, allItems)}`}
+              aria-label="Previous image"
               className="absolute left-2 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-slate-800/80 hover:bg-slate-700 text-white transition shadow-lg cursor-pointer border border-slate-700/60"
             >
               &#8592;
@@ -194,8 +195,8 @@ export function ImagePreviewModal({
             <button
               type="button"
               onClick={handleNext}
-              title={`Next: Scene ${nextItem.index}`}
-              aria-label="Next scene"
+              title={`Next: ${getImageLabel(nextItem, allItems)}`}
+              aria-label="Next image"
               className="absolute right-2 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-slate-800/80 hover:bg-slate-700 text-white transition shadow-lg cursor-pointer border border-slate-700/60"
             >
               &#8594;
@@ -208,44 +209,20 @@ export function ImagePreviewModal({
           <div className="space-y-4">
             {/* Header: Scene # & Status Badges */}
             <div className="pr-6">
-              <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                <span className="flex h-6 px-2 items-center justify-center rounded-md bg-indigo-600/30 text-indigo-300 font-bold text-xs border border-indigo-500/30">
-                  Scene {item.index}
-                </span>
-
-                {shotType && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700">
-                    {shotType}
-                  </span>
-                )}
-
-                {item.reused ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/80 text-emerald-300 border border-emerald-700/50">
-                    <span>⚡</span> Reused (cached)
-                  </span>
-                ) : item.status === "ok" ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-950/80 text-indigo-300 border border-indigo-700/50">
-                    <span>✨</span> Generated
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-red-950/80 text-red-300 border border-red-700/50">
-                    <span>✕</span> Failed
-                  </span>
-                )}
-              </div>
-
+              <h2 className="text-base font-bold text-white">{label}</h2>
               {narrationSnippet && (
-                <p className="text-xs text-slate-300 italic font-serif leading-relaxed line-clamp-3 mt-2">
-                  &ldquo;{narrationSnippet}&rdquo;
-                </p>
+                <p className="mt-2 text-sm text-slate-300 leading-relaxed">&ldquo;{narrationSnippet}&rdquo;</p>
               )}
             </div>
 
+            <details className="rounded-lg border border-slate-800 text-slate-300" data-testid="image-technical-details">
+              <summary className="cursor-pointer px-3 py-2 text-xs font-semibold">Technical details</summary>
+              <div className="space-y-4 border-t border-slate-800 p-3">
             {/* Prompt Section */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-bold uppercase tracking-wider text-indigo-300">
-                  Composed Prompt
+                  Prompt sent to the AI
                 </span>
                 <button
                   type="button"
@@ -284,7 +261,7 @@ export function ImagePreviewModal({
               </div>
               <div className="flex items-center gap-2">
                 <span className="font-mono text-xs text-amber-300 bg-amber-950/50 px-1.5 py-0.5 rounded border border-amber-800/40">
-                  {shortHash}
+                  {item.prompt_hash?.slice(0, 8)}
                 </span>
                 <span className="font-mono text-[10px] text-slate-500 truncate" title={item.prompt_hash}>
                   {item.prompt_hash}
@@ -294,6 +271,18 @@ export function ImagePreviewModal({
 
             {/* Technical Metadata Grid */}
             <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-800/80 pt-3">
+              {shotType && (
+                <div>
+                  <span className="text-[10px] text-slate-400 block uppercase tracking-wider">Shot</span>
+                  <span className="font-medium text-slate-200">{shotType}</span>
+                </div>
+              )}
+              <div>
+                <span className="text-[10px] text-slate-400 block uppercase tracking-wider">Source</span>
+                <span className="font-medium text-slate-200">
+                  {item.reused ? `Reused${item.source_image_id ? ` (${item.source_image_id})` : ""}` : "New"}
+                </span>
+              </div>
               <div>
                 <span className="text-[10px] text-slate-400 block uppercase tracking-wider">Model</span>
                 <span className="font-medium text-slate-200">{item.model || "default"}</span>
@@ -315,16 +304,18 @@ export function ImagePreviewModal({
                 <span className="font-medium text-slate-200">
                   {item.est_cost_usd !== null && item.est_cost_usd !== undefined
                     ? `$${item.est_cost_usd.toFixed(4)}`
-                    : "Zero ($0.00)"}
+                    : "Not reported"}
                 </span>
               </div>
             </div>
+              </div>
+            </details>
           </div>
 
           {/* Footer Actions */}
           <div className="pt-4 mt-4 border-t border-slate-800 flex items-center justify-between gap-2">
             <span className="text-[11px] text-slate-500">
-              {currentIndex + 1} of {allItems.length} scenes
+              {currentIndex + 1} of {allItems.length}
             </span>
 
             <div className="flex items-center gap-2">
@@ -334,7 +325,7 @@ export function ImagePreviewModal({
                   onClick={handleDownload}
                   className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-sm cursor-pointer"
                 >
-                  Download PNG
+                  Download
                 </button>
               )}
               <button

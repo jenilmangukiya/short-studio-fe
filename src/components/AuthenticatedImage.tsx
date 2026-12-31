@@ -128,7 +128,7 @@ function DisplayImg({
     <>
       {!loaded && (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-900 text-slate-500 animate-pulse">
-          <span className="text-xs">Rendering...</span>
+          <span className="text-xs">Loading...</span>
         </div>
       )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -172,7 +172,7 @@ export function AuthenticatedImage({
 
   const isOk = status === "ok" && hasFile && !effectiveIsStale;
   const isFailed = status === "failed" && !effectiveIsStale;
-  const itemLabel = beatId ? `Beat ${beatId}` : sceneIndex !== undefined ? `Scene ${sceneIndex}` : "Image";
+  const itemLabel = sceneIndex !== undefined ? `Scene ${sceneIndex}` : "Image";
 
   return (
     <div
@@ -184,10 +184,10 @@ export function AuthenticatedImage({
         <div className="absolute inset-0 flex flex-col items-center justify-center p-3 text-center bg-slate-900 border border-amber-500/30 text-amber-200 select-none">
           <span className="text-2xl mb-1.5 opacity-80">🎨</span>
           <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-            Style Changed
+            Out of date
           </span>
           <p className="text-[10px] text-amber-200/80 mt-1 max-w-[130px] leading-tight">
-            Image outdated. Ready for regeneration.
+            A new image will be made when you run this step again.
           </p>
         </div>
       )}
@@ -197,7 +197,7 @@ export function AuthenticatedImage({
         <div className="absolute inset-0 flex flex-col items-center justify-center p-3 text-center bg-red-950/70 border border-red-800/80 text-red-200">
           <span className="text-xl mb-1.5">⚠️</span>
           <span className="text-[11px] font-bold uppercase tracking-wider text-red-300">
-            Generation Failed
+            Could not make this image
           </span>
           <p className="text-[10px] text-red-400 mt-1 line-clamp-3">
             {errorMessage || "Image failed to generate."}

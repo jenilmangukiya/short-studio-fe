@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ImageItem, ImagesMeta, StoryboardScene, JobOut } from "@/lib/types";
 import { api, formatErrorMessage } from "@/lib/api";
 import { getCurrentEditingItem, readImageRevisionFields } from "@/lib/image-revisions";
+import { getImageLabel, getImageLabelsByIds, getImageProgress } from "@/lib/images-ui";
 import { CollapsibleJson } from "./CollapsibleJson";
 import { AuthenticatedImage } from "./AuthenticatedImage";
 import { ImagePreviewModal } from "./ImagePreviewModal";
@@ -176,16 +177,13 @@ export function ImagesOutputView({
   editsDisabled = false,
 }: ImagesOutputViewProps) {
   const [previewScene, setPreviewScene] = useState<ImageItem | null>(null);
-  const [copyStatus, setCopyStatus] = useState<Record<string, "copied" | "failed">>({});
-  const [showRaw, setShowRaw] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [editing, setEditing] = useState<ImageItem | null>(null);
   const [feedback, setFeedback] = useState("");
   const [disableEditRetries, setDisableEditRetries] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [submittedEditJob, setSubmittedEditJob] = useState<JobOut | null>(null);
-  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<{ beatId: string; message: string } | null>(null);
   const queryClient = useQueryClient();
   const invalidatedEditRef = useRef<string | null>(null);
 
@@ -202,6 +200,20 @@ export function ImagesOutputView({
     ]);
   }, [latestEditJob?.id, latestEditJob?.status, queryClient, videoId]);
 
+  const isEditOpen = editing !== null;
+  const hasTypedFeedback = feedback.trim().length > 0;
+  useEffect(() => {
+    // Keep the window open while an unsent instruction is typed in
+    if (!isEditOpen || editSubmitting || (hasTypedFeedback && !submittedEditJob)) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setEditing(null);
+      setSubmittedEditJob(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [isEditOpen, editSubmitting, hasTypedFeedback, submittedEditJob]);
+
   // Fallback to raw JSON viewer if payload shape is completely unrecognizable
   if (!parsed && !isRunning) {
     return (
@@ -216,7 +228,6 @@ export function ImagesOutputView({
 
   const items = parsed?.items || [];
   const editingImage = getCurrentEditingItem(items, editing);
-  const complete = parsed?.complete ?? (!isRunning && items.length > 0);
   const warnings = parsed?.warnings || [];
   const meta = parsed?.meta;
   const isActuallyMock = isMock || Boolean(parsed?.mock);
@@ -256,7 +267,7 @@ export function ImagesOutputView({
         queryClient.invalidateQueries({ queryKey: ["video-subtitles", videoId] }),
       ]);
     } catch (error) {
-      setRestoreError(formatErrorMessage(error));
+      setRestoreError({ beatId, message: formatErrorMessage(error) });
     }
   };
 
@@ -268,52 +279,10 @@ export function ImagesOutputView({
     }
   }
 
-  // Determine total scenes count (either from storyboard, metadata, or items length)
-  const totalScenesCount =
-    storyboardScenes?.length ||
-    meta?.images_total ||
-    items.length ||
-    0;
-
-  const generatedCount =
-    meta?.images_generated !== undefined
-      ? meta.images_generated
-      : items.filter((it) => it.status === "ok" && !it.reused).length;
-
-  const reusedCount =
-    meta?.images_reused !== undefined
-      ? meta.images_reused
-      : items.filter((it) => it.status === "ok" && it.reused).length;
-
-  const failedCount =
-    meta?.images_failed !== undefined
-      ? meta.images_failed
-      : items.filter((it) => it.status === "failed").length;
-
-  const handleCopy = async (key: string, text: string) => {
-    if (isStale) return;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(text);
-      setCopyStatus((prev) => ({ ...prev, [key]: "copied" }));
-      setTimeout(() => {
-        setCopyStatus((prev) => {
-          const next = { ...prev };
-          delete next[key];
-          return next;
-        });
-      }, 2000);
-    } catch {
-      setCopyStatus((prev) => ({ ...prev, [key]: "failed" }));
-      setTimeout(() => {
-        setCopyStatus((prev) => {
-          const next = { ...prev };
-          delete next[key];
-          return next;
-        });
-      }, 2500);
-    }
-  };
+  const progress = getImageProgress(items, storyboardScenes);
+  const failedCount = items.filter((it) => it.status === "failed").length;
+  const reusedCount = items.filter((it) => it.status === "ok" && it.reused).length;
+  const generatedCount = progress.ready - reusedCount;
 
   // Build combined display list:
   // Each generated item corresponds to a specific visual shot / beat (or scene).
@@ -350,30 +319,37 @@ export function ImagesOutputView({
     }
 
     if (isRunning && storyboardScenes) {
-      const readyIndices = new Set(items.map((it) => it.index));
       for (const sb of storyboardScenes) {
-        if (!readyIndices.has(sb.index)) {
+        const planned = sb.visual_beats?.length || 1;
+        const existing = items.filter((it) => it.index === sb.index).length;
+        for (let n = existing; n < planned; n++) {
           displayList.push({
             storyboardScene: sb,
+            matchingBeat: sb.visual_beats?.[n],
             index: sb.index,
-            key: `pending-${sb.index}`,
+            key: `pending-${sb.index}-${n}`,
             isPending: true,
           });
         }
       }
+      displayList.sort((a, b) => a.index - b.index);
     }
   } else if (storyboardScenes && storyboardScenes.length > 0) {
     let encounteredFirstUnready = false;
     for (const sb of storyboardScenes) {
       const isGen = isRunning && !encounteredFirstUnready;
       encounteredFirstUnready = true;
-      displayList.push({
-        storyboardScene: sb,
-        index: sb.index,
-        key: `sb-${sb.index}`,
-        isGenerating: isGen,
-        isPending: !isGen,
-      });
+      const planned = sb.visual_beats?.length || 1;
+      for (let n = 0; n < planned; n++) {
+        displayList.push({
+          storyboardScene: sb,
+          matchingBeat: sb.visual_beats?.[n],
+          index: sb.index,
+          key: `sb-${sb.index}-${n}`,
+          isGenerating: isGen && n === 0,
+          isPending: !(isGen && n === 0),
+        });
+      }
     }
   }
 
@@ -397,124 +373,67 @@ export function ImagesOutputView({
         <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-900 flex items-start gap-3">
           <span className="text-lg">⏳</span>
           <div>
-            <p className="font-bold text-amber-950">Scene Images Outdated</p>
+            <p className="font-bold text-amber-950">These images are out of date</p>
             <p className="mt-0.5 text-amber-900">
-              Visual style was changed. These scene images will be regenerated when you advance the pipeline.
+              Something changed in an earlier step. New images will be made when you run this step again.
             </p>
           </div>
         </div>
       )}
 
-      {/* Warnings Box */}
       {warnings.length > 0 && (
-        <div className="rounded-lg bg-amber-50 border border-amber-300 p-3.5 text-xs text-amber-900">
-          <div className="font-bold flex items-center gap-1.5 mb-1.5 text-amber-800">
-            <span>⚠️</span> Generation Warnings ({warnings.length}):
-          </div>
-          <ul className="list-disc list-inside space-y-1 text-amber-800">
+        <details className="rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+          <summary className="cursor-pointer px-4 py-2.5 font-semibold">
+            ⚠️ {warnings.length} {warnings.length === 1 ? "warning" : "warnings"}
+          </summary>
+          <ul className="list-disc list-inside space-y-1 px-4 pb-3">
             {warnings.map((warning, idx) => (
               <li key={idx}>{String(warning)}</li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
 
-      {/* Summary Header Card */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-3.5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          {/* Left stats: scene counts */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-bold text-sm text-slate-900">
-              {totalScenesCount} {totalScenesCount === 1 ? "Scene" : "Scenes"}
+      {/* Status line */}
+      {isRunning && progress.total > 0 ? (
+        <div className="space-y-1.5" data-testid="images-progress">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-blue-700 flex items-center gap-1.5">
+              <span className="inline-block h-2 w-2 rounded-full bg-blue-600 animate-ping" />
+              Making your images ({progress.ready} of {progress.total} ready)
             </span>
-            <span className="text-slate-300">•</span>
-            <span className="font-semibold text-xs text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
-              {generatedCount} generated
-            </span>
-            {reusedCount > 0 && (
-              <span className="font-semibold text-xs text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                {reusedCount} reused
-              </span>
-            )}
-            {failedCount > 0 && (
-              <span className="font-semibold text-xs text-red-700 bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
-                {failedCount} failed
-              </span>
-            )}
+            <span className="font-semibold text-blue-900">{progress.percent}%</span>
           </div>
-
-          {/* Right badges: Provider / Model / Mock */}
-          <div className="flex flex-wrap items-center gap-2">
-            {meta?.provider && (
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 uppercase">
-                {meta.provider} : {meta.model || "default"}
-              </span>
-            )}
-            {isActuallyMock && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
-                <span>⚡</span> Mock Image Mode
-              </span>
-            )}
+          <div className="h-2 rounded-full overflow-hidden bg-slate-100 border border-slate-200">
+            <div
+              className="h-full bg-indigo-600 transition-all duration-300 rounded-full"
+              style={{ width: `${progress.percent}%` }}
+            />
           </div>
         </div>
-
-        {/* Live Progress Bar when Running or Incomplete */}
-        {(!complete || isRunning) && totalScenesCount > 0 && (
-          <div className="space-y-1.5 pt-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-blue-700 flex items-center gap-1.5">
-                <span className="inline-block h-2 w-2 rounded-full bg-blue-600 animate-ping" />
-                Generating images ({items.length} of {totalScenesCount} scenes ready)
-              </span>
-              <span className="font-semibold text-blue-900">
-                {Math.round((items.length / totalScenesCount) * 100)}%
-              </span>
-            </div>
-            <div className="h-2 rounded-full overflow-hidden bg-slate-100 border border-slate-200">
-              <div
-                className="h-full bg-indigo-600 transition-all duration-300 rounded-full"
-                style={{ width: `${Math.min(100, (items.length / totalScenesCount) * 100)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Compact Metadata Strip if available */}
-        {(meta?.latency_seconds !== undefined || meta?.est_cost_usd !== undefined) && (
-          <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-100 text-xs text-slate-500">
-            {meta?.latency_seconds !== undefined && (
-              <div>
-                <span className="text-slate-400">Total duration: </span>
-                <span className="font-semibold text-slate-800">
-                  {meta.latency_seconds.toFixed(2)}s
-                </span>
-              </div>
-            )}
-            {meta?.est_cost_usd !== undefined && (
-              <div>
-                <span className="text-slate-400">Total AI cost: </span>
-                <span className="font-semibold text-slate-800">
-                  {meta.est_cost_usd !== null ? `$${meta.est_cost_usd.toFixed(4)}` : "$0.00"}
-                </span>
-              </div>
-            )}
-            {meta?.total_tokens !== undefined && meta.total_tokens !== null && (
-              <div>
-                <span className="text-slate-400">Tokens: </span>
-                <span className="font-semibold text-slate-800">{meta.total_tokens}</span>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      ) : items.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-sm text-slate-600">
+            {progress.ready < progress.total
+              ? `${progress.ready} of ${progress.total} images ready`
+              : `${progress.total} ${progress.total === 1 ? "image" : "images"}`}
+            {isActuallyMock && " • Test images"}
+          </p>
+          {failedCount > 0 && !isStale && (
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+              {failedCount} {failedCount === 1 ? "image" : "images"} could not be made. Use Rerun Step to try again.
+            </p>
+          )}
+        </div>
+      ) : null}
 
       {/* Empty State when no items and not running */}
       {displayList.length === 0 && !isRunning && (
         <div className="py-14 text-center rounded-xl border border-dashed border-slate-200 bg-white p-6">
           <div className="text-3xl mb-2">🖼️</div>
-          <h3 className="text-sm font-bold text-slate-800">No images generated yet</h3>
+          <h3 className="text-sm font-bold text-slate-800">No images yet</h3>
           <p className="text-xs text-slate-400 max-w-sm mx-auto mt-1">
-            Execute the images step using the pipeline controls to generate scene visuals.
+            Run this step to make the images for your scenes.
           </p>
         </div>
       )}
@@ -527,8 +446,6 @@ export function ImagesOutputView({
           const matchingBeat = entry.matchingBeat;
           const sceneIndex = entry.index;
           const narration = matchingBeat?.narration_text || sbScene?.narration || "";
-          const shotType = matchingBeat?.shot_type;
-          const shortHash = item?.prompt_hash ? item.prompt_hash.slice(0, 8) : "";
           const isThisEditing = Boolean(item && submittingBeat && (item.beat_id === submittingBeat || item.id === submittingBeat));
           const durationSec = matchingBeat?.duration_seconds ?? sbScene?.est_seconds;
 
@@ -553,8 +470,7 @@ export function ImagesOutputView({
                   {/* Shimmering Portrait Placeholder */}
                   <div className="relative aspect-[9/16] rounded-lg overflow-hidden bg-slate-900 flex flex-col items-center justify-center text-slate-400 border border-slate-800">
                     <div className="inline-block h-7 w-7 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent mb-2" />
-                    <span className="text-xs font-semibold text-indigo-300">Rendering visual...</span>
-                    <span className="text-[10px] text-slate-500 mt-1">AI in progress</span>
+                    <span className="text-xs font-semibold text-indigo-300">Making this image...</span>
                   </div>
                 </div>
 
@@ -579,12 +495,12 @@ export function ImagesOutputView({
                     <span className="flex h-5 px-1.5 items-center justify-center rounded bg-slate-100 text-slate-600 font-bold text-[11px]">
                       Scene {sceneIndex}
                     </span>
-                    <span className="text-[10px] font-medium text-slate-400">Queued</span>
+                    <span className="text-[10px] font-medium text-slate-400">Waiting</span>
                   </div>
 
                   <div className="aspect-[9/16] rounded-lg bg-slate-100 border border-slate-200 flex flex-col items-center justify-center text-slate-400">
                     <span className="text-xl mb-1 opacity-40">⏳</span>
-                    <span className="text-xs font-medium text-slate-500">Waiting in queue</span>
+                    <span className="text-xs font-medium text-slate-500">Not made yet</span>
                   </div>
                 </div>
 
@@ -600,46 +516,34 @@ export function ImagesOutputView({
           // 3. Completed or Failed Scene Card
           if (!item) return null;
 
+          const beatId = item.beat_id || item.id;
+          const label = getImageLabel(item, items);
+          const canView = !isStale && item.status === "ok" && Boolean(item.file);
+          const lockActions = editsDisabled || Boolean(submittingBeat);
+          // Newest first. The last saved version is the image shown before the latest change.
+          const olderVersions = [...(item.revisions ?? [])].reverse();
+          const sharedWith = getImageLabelsByIds(item.reused_dependents ?? [], items);
+
           return (
             <div
               key={entry.key}
               className="group bg-white rounded-xl border border-slate-200 hover:border-indigo-300 hover:shadow-md transition-all duration-150 p-3.5 flex flex-col justify-between space-y-3"
             >
               <div>
-                {/* Card Header: Scene number, Shot Type, Duration */}
-                <div className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-100 mb-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="flex h-5 px-1.5 items-center justify-center rounded bg-indigo-50 text-indigo-700 font-bold text-[11px] border border-indigo-100">
-                      #{item.index}{item.order ? `.${item.order}` : ""}
-                    </span>
-                    <span className="font-bold text-xs text-slate-800">
-                      Scene {item.index}{item.order ? ` • Beat #${item.order}` : item.beat_id ? ` • ${item.beat_id}` : ""}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {shotType && (
-                      <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 truncate max-w-[80px]">
-                        {shotType}
-                      </span>
-                    )}
-                    {durationSec !== undefined && (
-                      <span className="text-[10px] text-slate-400">
-                        ~{durationSec.toFixed(1)}s
-                      </span>
-                    )}
-                  </div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="font-bold text-xs text-slate-800">{label}</span>
+                  {durationSec !== undefined && (
+                    <span className="text-[11px] text-slate-400">{Math.round(durationSec)}s</span>
+                  )}
                 </div>
 
                 {/* Portrait Thumbnail Container with Click-to-Preview */}
                 <div
                   onClick={() => {
-                    if (!isStale && item.status === "ok" && item.file) {
-                      setPreviewScene(item);
-                    }
+                    if (canView) setPreviewScene(item);
                   }}
                   className={`group/thumb relative aspect-[9/16] rounded-lg overflow-hidden border border-slate-200 shadow-2xs ${
-                    !isStale && item.status === "ok" && item.file ? "cursor-pointer" : "cursor-default"
+                    canView ? "cursor-pointer" : "cursor-default"
                   }`}
                 >
                   <AuthenticatedImage
@@ -650,69 +554,22 @@ export function ImagesOutputView({
                     status={item.status}
                     hasFile={Boolean(item.file)}
                     isStale={isStale}
-                    alt={`Scene ${item.index}${item.beat_id ? ` Beat ${item.beat_id}` : ""} generated visual`}
+                    alt={label}
                     aspectRatio="aspect-[9/16]"
                     imgClassName="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-200"
                     errorMessage={item.error}
                   />
 
-                  {/* Hover Overlay with Preview Icon */}
-                  {!isStale && item.status === "ok" && item.file && (
-                    <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center">
-                      <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-900/90 text-white shadow-lg backdrop-blur-xs flex items-center gap-1">
-                        <span>🔍</span> Preview
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Shortened Prompt Hash Badge */}
-                  {shortHash && (
-                    <div className="absolute bottom-1.5 left-1.5 z-10">
-                      <span
-                        title={`Prompt SHA256: ${item.prompt_hash}`}
-                        className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-slate-900/80 text-amber-300 border border-slate-800/80 backdrop-blur-xs"
-                      >
-                        #{shortHash}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Reused vs Generated Badge overlay */}
-                  <div className="absolute top-1.5 right-1.5 z-10">
-                    {item.reused ? (
-                      <span
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-950/90 text-emerald-300 border border-emerald-600/40 backdrop-blur-xs"
-                        title={`Reused image: ${item.source_image_id || "previous"}`}
-                      >
-                        ⚡ Reused {item.source_image_id ? `(${item.source_image_id})` : ""}
-                      </span>
-                    ) : item.status === "ok" ? (
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-950/90 text-indigo-300 border border-indigo-600/40 backdrop-blur-xs">
-                        ✨ New
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-red-950/90 text-red-300 border border-red-600/40 backdrop-blur-xs">
-                        ✕ Failed
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {item.status === "ok" && Boolean(item.beat_id || item.id) && !isStale && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" disabled={editsDisabled || Boolean(submittingBeat)} onClick={() => { setEditing(item); setFeedback(""); setEditError(null); setSubmittedEditJob(null); }} className="rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
-                      {isThisEditing ? "Editing image…" : "Edit Image"}
+                  {canView && (
+                    <button
+                      type="button"
+                      aria-label={`View ${label} larger`}
+                      className="absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-900/90 px-2.5 py-1 text-xs font-semibold text-white shadow-lg opacity-0 transition-opacity group-hover/thumb:opacity-100 focus-visible:opacity-100 cursor-pointer"
+                    >
+                      🔍 View larger
                     </button>
-                    {item.revisions?.map((revision, revisionIndex) => revision.image_revision_id ? (
-                      <button key={`${revision.image_revision_id}-${revisionIndex}`} type="button" disabled={editsDisabled || Boolean(submittingBeat)} onClick={() => void restoreImage(item, revision.image_revision_id!)} className="rounded-md border border-slate-200 px-2 py-1.5 text-[11px] text-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
-                        Restore revision {revisionIndex + 1}
-                      </button>
-                    ) : null)}
-                    {item.reused_dependents && item.reused_dependents.length > 0 && <span className="basis-full text-[11px] text-amber-700">Other beats still reuse their saved files: {item.reused_dependents.join(", ")}</span>}
-                    {isThisEditing && <span className="self-center text-xs text-blue-700">{activeEditJob?.status === "queued" ? "Queued" : "Generating this image"}</span>}
-                    {!activeEditJob && latestEditJob?.target_beat_id && (latestEditJob.target_beat_id === (item.beat_id || item.id)) && ["dead_letter", "failed"].includes(latestEditJob.status) && <span role="alert" className="self-center text-xs text-red-700">{latestEditJob.error || latestEditJob.attempt_error || "Image edit failed"}</span>}
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {/* Narration Snippet */}
                 {narration && (
@@ -725,123 +582,88 @@ export function ImagesOutputView({
                 )}
               </div>
 
-              {/* Card Footer: Action Buttons */}
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => handleCopy(`prompt-${item.index}-${item.beat_id || item.id || item.order || '0'}`, item.prompt)}
-                  disabled={isStale}
-                  className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-40 transition cursor-pointer"
-                >
-                  {copyStatus[`prompt-${item.index}-${item.beat_id || item.id || item.order || '0'}`] === "copied" ? (
-                    <span className="text-emerald-600 font-semibold">✓ Copied</span>
-                  ) : (
-                    "Copy prompt"
-                  )}
-                </button>
-
-                {!isStale && item.status === "ok" && item.file && (
+              {canView && beatId && (
+                <div className="space-y-2 text-xs">
                   <button
                     type="button"
-                    onClick={() => setPreviewScene(item)}
-                    className="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition cursor-pointer"
+                    disabled={lockActions}
+                    onClick={() => { setEditing(item); setFeedback(""); setEditError(null); setSubmittedEditJob(null); }}
+                    className="w-full rounded-md border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 font-semibold text-indigo-800 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Full View
+                    {isThisEditing
+                      ? activeEditJob?.status === "queued" ? "Waiting to start…" : "Changing image…"
+                      : "Edit Image"}
                   </button>
-                )}
-              </div>
+                  {olderVersions.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={lockActions}
+                      onClick={() => void restoreImage(item, olderVersions[0].image_revision_id!)}
+                      className="w-full rounded-md border border-slate-200 hover:bg-slate-50 px-2.5 py-1.5 text-slate-700 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      ↩ Previous image
+                    </button>
+                  )}
+                  {olderVersions.length > 1 && (
+                    <details className="text-slate-600">
+                      <summary className="cursor-pointer">Older images ({olderVersions.length - 1})</summary>
+                      <div className="mt-1.5 space-y-1">
+                        {olderVersions.slice(1).map((version, n) => (
+                          <button
+                            key={`${version.image_revision_id}-${n}`}
+                            type="button"
+                            disabled={lockActions}
+                            onClick={() => void restoreImage(item, version.image_revision_id!)}
+                            className="block text-left text-indigo-700 hover:underline cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {version.saved_at
+                              ? `Used until ${new Date(version.saved_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`
+                              : `${n + 2} changes ago`}
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                  {sharedWith.length > 0 && (
+                    <p className="text-amber-800">Still using the earlier image: {sharedWith.join("; ")}</p>
+                  )}
+                  {restoreError?.beatId === beatId && (
+                    <p role="alert" className="text-red-700">{restoreError.message}</p>
+                  )}
+                  {!activeEditJob && latestEditJob?.target_beat_id === beatId && ["dead_letter", "failed"].includes(latestEditJob.status) && (
+                    <p role="alert" className="text-red-700 line-clamp-3">
+                      {latestEditJob.error || latestEditJob.attempt_error || "The image could not be changed."}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
       </div>
 
-      {/* Details & Metadata Collapsible Section */}
-      <div className="rounded-lg border border-slate-200 bg-slate-50 overflow-hidden text-xs">
-        <button
-          type="button"
-          onClick={() => setDetailsOpen(!detailsOpen)}
-          className="w-full flex items-center justify-between px-3 py-2 bg-slate-100 hover:bg-slate-200/80 cursor-pointer transition select-none text-left"
-        >
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-slate-700">Details & Metadata</span>
-            {meta?.provider && (
-              <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
-                {meta.provider} : {meta.model || "default"}
-              </span>
-            )}
-          </div>
-          <span className="text-slate-500 font-mono text-xs">
-            {detailsOpen ? "▲ Hide details" : "▼ Show details"}
-          </span>
-        </button>
-
-        {detailsOpen && (
-          <div className="p-3.5 space-y-3 bg-white border-t border-slate-200">
-            {meta ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
-                <div>
-                  <span className="text-slate-400 block">Total Latency:</span>
-                  <span className="font-medium text-slate-800">
-                    {meta.latency_seconds !== undefined
-                      ? `${meta.latency_seconds.toFixed(2)}s`
-                      : "N/A"}
-                  </span>
+      <details className="rounded-xl border border-slate-200 bg-white" data-testid="images-technical-details">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">Technical details</summary>
+        <div className="space-y-3 border-t border-slate-100 p-4">
+          {meta && (
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
+              {[
+                ["Provider and model", [meta.provider, meta.model].filter(Boolean).join(" : ") || "N/A"],
+                ["AI cost", typeof meta.est_cost_usd === "number" ? `$${meta.est_cost_usd.toFixed(4)}` : "Not reported"],
+                ["Time taken", typeof meta.latency_seconds === "number" ? `${meta.latency_seconds.toFixed(2)}s` : "N/A"],
+                ["Tokens (in / out)", `${meta.input_tokens ?? "N/A"} / ${meta.output_tokens ?? "N/A"}`],
+                ["New / reused / failed", `${generatedCount} / ${reusedCount} / ${failedCount}`],
+              ].map(([name, value]) => (
+                <div key={name}>
+                  <dt className="text-slate-400">{name}</dt>
+                  <dd className="font-medium text-slate-800">{value}</dd>
                 </div>
-                <div>
-                  <span className="text-slate-400 block">Total AI Cost:</span>
-                  <span className="font-medium text-slate-800">
-                    {meta.est_cost_usd !== null && meta.est_cost_usd !== undefined
-                      ? `$${meta.est_cost_usd.toFixed(4)}`
-                      : "$0.00"}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">Images Summary:</span>
-                  <span className="font-medium text-slate-800">
-                    {generatedCount} gen / {reusedCount} reused
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block">Tokens (In / Out):</span>
-                  <span className="font-medium text-slate-800">
-                    {meta.input_tokens ?? 0} / {meta.output_tokens ?? 0}
-                  </span>
-                </div>
-                {meta.task && (
-                  <div>
-                    <span className="text-slate-400 block">Task:</span>
-                    <span className="font-medium text-slate-800">{meta.task}</span>
-                  </div>
-                )}
-                {isActuallyMock && (
-                  <div>
-                    <span className="text-slate-400 block">Mode:</span>
-                    <span className="font-medium text-amber-700 font-bold">Mock Image</span>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="text-slate-400 italic text-xs">No generation metadata available.</p>
-            )}
-
-            {/* Raw JSON toggle */}
-            <div className="pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setShowRaw(!showRaw)}
-                className="text-[11px] font-mono text-slate-500 hover:text-slate-700 underline cursor-pointer"
-              >
-                {showRaw ? "Hide raw JSON" : "View raw output payload"}
-              </button>
-              {showRaw && (
-                <div className="mt-2 p-3 bg-slate-900 text-slate-100 rounded-lg text-xs font-mono overflow-x-auto max-h-60">
-                  <pre>{JSON.stringify(output, null, 2)}</pre>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+              ))}
+            </dl>
+          )}
+          <CollapsibleJson data={output} mock={isActuallyMock} label="Raw Output" />
+        </div>
+      </details>
 
       {/* Image Preview Modal */}
       {previewScene && (
@@ -865,17 +687,17 @@ export function ImagesOutputView({
               <label className="text-sm font-semibold text-slate-800" htmlFor="image-edit-feedback">What should change?</label>
               <textarea id="image-edit-feedback" value={feedback} onChange={(event) => setFeedback(event.target.value)} maxLength={2000} rows={7} placeholder="Keep everything the same, but…" className="w-full rounded-lg border border-slate-300 p-3 text-sm" />
               <div className="text-right text-xs text-slate-500">{feedback.length}/2000</div>
-              <label className="flex items-start gap-2 text-xs text-slate-700"><input type="checkbox" checked={disableEditRetries} onChange={(event) => setDisableEditRetries(event.target.checked)} /><span>Single attempt only — do not retry this edit if it fails.</span></label>
-              {dialogEditJob && ["queued", "running"].includes(dialogEditJob.status) && <p className="flex items-center gap-2 text-sm text-blue-700"><span className="h-3 w-3 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />{dialogEditJob.status === "queued" ? "Edit queued" : "Generating replacement image"}</p>}
-              {dialogEditJob?.status === "completed" && <p className="text-sm text-emerald-700">Image edit complete. The updated image is now on the scene card.</p>}
+              <p className="text-xs text-slate-500">Only this image changes. The finished video and subtitles will need to be made again.</p>
+              <details className="text-xs text-slate-600"><summary className="cursor-pointer">More options</summary><label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={disableEditRetries} onChange={(event) => setDisableEditRetries(event.target.checked)} /><span>Try only once, even if it fails.</span></label></details>
+              {dialogEditJob && ["queued", "running"].includes(dialogEditJob.status) && <p className="flex items-center gap-2 text-sm text-blue-700"><span className="h-3 w-3 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />{dialogEditJob.status === "queued" ? "Waiting to start" : "Changing the image. You can close this window."}</p>}
+              {dialogEditJob?.status === "completed" && <p className="text-sm text-emerald-700">Done. Your new image is ready.</p>}
               {editError && <p role="alert" className="text-sm text-red-700">{editError}</p>}
               {dialogEditJob && ["dead_letter", "failed"].includes(dialogEditJob.status) && <p role="alert" className="text-sm text-red-700">{dialogEditJob.error || dialogEditJob.attempt_error || "Image edit failed. The current image is unchanged."}</p>}
-              <div className="mt-auto flex justify-end gap-2"><button type="button" disabled={editSubmitting} onClick={() => { setEditing(null); setSubmittedEditJob(null); }} className="rounded-md border px-4 py-2 text-sm cursor-pointer disabled:cursor-not-allowed">Cancel</button><button type="button" disabled={editSubmitting || Boolean(dialogEditJob && ["queued", "running"].includes(dialogEditJob.status)) || !feedback.trim() || editsDisabled || Boolean(submittingBeat)} onClick={() => void submitEdit()} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">{editSubmitting ? "Submitting…" : dialogEditJob && ["queued", "running"].includes(dialogEditJob.status) ? "Editing…" : "Edit Image"}</button></div>
+              <div className="mt-auto flex justify-end gap-2"><button type="button" disabled={editSubmitting} onClick={() => { setEditing(null); setSubmittedEditJob(null); }} className="rounded-md border px-4 py-2 text-sm cursor-pointer disabled:cursor-not-allowed">{submittedEditJob ? "Close" : "Cancel"}</button><button type="button" disabled={editSubmitting || Boolean(dialogEditJob && ["queued", "running"].includes(dialogEditJob.status)) || !feedback.trim() || editsDisabled || Boolean(submittingBeat)} onClick={() => void submitEdit()} className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">{editSubmitting ? "Submitting…" : dialogEditJob && ["queued", "running"].includes(dialogEditJob.status) ? "Editing…" : "Edit Image"}</button></div>
             </div>
           </div>
         </div>
       )}
-      {restoreError && <p role="alert" className="text-sm text-red-700">{restoreError}</p>}
     </div>
   );
 }
