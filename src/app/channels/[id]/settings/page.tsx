@@ -2,8 +2,10 @@
 
 import { use, useState, Suspense } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AuthGuard } from "@/components/AuthGuard";
+import { DeleteChannelDialog } from "@/components/DeleteChannelDialog";
 import { api, formatErrorMessage } from "@/lib/api";
 import {
   getChannelVoice,
@@ -90,6 +92,9 @@ function ChannelSettingsPageInner({ params }: PageProps) {
 
 function ChannelSettingsContent({ channelId }: { channelId: string }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isDeleted, setIsDeleted] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("visual-style");
 
   const {
@@ -99,6 +104,7 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
   } = useQuery({
     queryKey: ["channel", channelId],
     queryFn: () => api.channels.get(channelId),
+    enabled: !isDeleted,
   });
 
   // --- Visual Style Tab State ---
@@ -303,6 +309,10 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
       setIsSavingAudio(false);
     }
   };
+
+  if (isDeleted) {
+    return <p className="py-16 text-center text-sm text-slate-600">Channel deleted. Going back to your channels...</p>;
+  }
 
   if (isLoading) {
     return (
@@ -731,6 +741,30 @@ function ChannelSettingsContent({ channelId }: { channelId: string }) {
                 </button>
               </div>
             </form>
+
+            <div className="flex items-center justify-between gap-4 border-t border-slate-100 pt-6">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Delete channel</h3>
+                <p className="mt-1 text-xs text-slate-500">Deletes this channel and all its videos.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDeleteDialogOpen(true)}
+                className="shrink-0 cursor-pointer rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
+              >
+                Delete channel
+              </button>
+            </div>
+            {isDeleteDialogOpen && (
+              <DeleteChannelDialog
+                channel={channel}
+                onClose={() => setIsDeleteDialogOpen(false)}
+                onDeleted={() => {
+                  setIsDeleted(true);
+                  router.replace("/channels");
+                }}
+              />
+            )}
           </div>
         )}
 

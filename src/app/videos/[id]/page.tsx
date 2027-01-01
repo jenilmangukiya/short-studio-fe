@@ -2,7 +2,7 @@
 
 import { use, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AuthGuard } from "@/components/AuthGuard";
 import { StepStepper } from "@/components/StepStepper";
@@ -23,6 +23,7 @@ import {
 } from "@/lib/visual-style-ui";
 import { StyleMotifIcon } from "@/components/VisualStyleSelector";
 import { ChangeVisualStyleModal } from "@/components/ChangeVisualStyleModal";
+import { DeleteVideoDialog } from "@/components/DeleteVideoDialog";
 import { parseAndValidateStoryboard } from "@/lib/storyboard";
 
 interface PageProps {
@@ -56,6 +57,7 @@ function VideoDetailPageInner({ params }: PageProps) {
 
 function VideoDetailContent({ videoId }: { videoId: string }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [actionError, setActionError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -63,6 +65,8 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [isConfirmingFinishAll, setIsConfirmingFinishAll] = useState(false);
   const [isChangeStyleModalOpen, setIsChangeStyleModalOpen] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isDeleted, setIsDeleted] = useState(false);
   const [styleSuccessMessage, setStyleSuccessMessage] = useState<string | null>(null);
 
   // URL step param initialization:
@@ -98,6 +102,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   } = useQuery({
     queryKey: ["video", videoId],
     queryFn: () => api.videos.get(videoId),
+    enabled: !isDeleted,
     refetchInterval: (query) => {
       const steps = query.state.data?.steps || [];
       const isAnyRunning = steps.some((s) => s.status === "running");
@@ -131,7 +136,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   const { data: jobs, dataUpdatedAt: jobsUpdatedAt, isError: jobsPollingFailed } = useQuery({
     queryKey: ["video-jobs", videoId],
     queryFn: () => api.videos.listJobs(videoId),
-    enabled: Boolean(videoId) && hasStartedSteps,
+    enabled: Boolean(videoId) && hasStartedSteps && !isDeleted,
     refetchInterval: (query) =>
       shouldPollVideoJobs(isAnyVideoStepRunning, query.state.data) ? 2000 : false,
   });
@@ -407,6 +412,10 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
     handleGoToCurrent();
   };
 
+  if (isDeleted) {
+    return <p className="py-16 text-center text-sm text-slate-600">Video deleted. Going back to your channel...</p>;
+  }
+
   return (
     <div className="space-y-6">
       {/* Breadcrumb Navigation */}
@@ -505,6 +514,13 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
               >
                 {isDetailsOpen ? "Hide details ▴" : "Details ▾"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsDeleteDialogOpen(true)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 cursor-pointer"
+              >
+                Delete
               </button>
             </div>
             {isDetailsOpen && (
@@ -744,6 +760,17 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                 />
               )}
             </div>
+          )}
+
+          {isDeleteDialogOpen && (
+            <DeleteVideoDialog
+              video={video}
+              onClose={() => setIsDeleteDialogOpen(false)}
+              onDeleted={() => {
+                setIsDeleted(true);
+                router.replace(`/channels/${video.channel_id}`);
+              }}
+            />
           )}
 
           {/* Change Visual Style Modal */}
