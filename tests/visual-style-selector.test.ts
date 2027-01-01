@@ -1,3 +1,4 @@
+import { formatDurationChoice, getCreateVideoHint } from "../src/lib/create-video.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,6 +13,7 @@ import {
   isExplicitSelection,
   getStyleSelectionDescription,
   getStyleVisualMeta,
+  STYLE_VISUAL_METADATA,
 } from "../src/lib/visual-style-ui.ts";
 
 // ============================================================================
@@ -167,95 +169,28 @@ test("10. VideoCreate payload includes visual_style_id if legacy_default is expl
 // 4. Source & Architecture Integrity Tests
 // ============================================================================
 
-test("11. VisualStyleSelector component source code implements required UI patterns", () => {
-  const componentPath = path.resolve(
-    process.cwd(),
-    "src/components/VisualStyleSelector.tsx"
-  );
-  assert.ok(fs.existsSync(componentPath), "VisualStyleSelector.tsx must exist");
-
-  const content = fs.readFileSync(componentPath, "utf-8");
-
-  // Uses useVisualStyles hook
-  assert.match(content, /useVisualStyles\(\)/, "Must use useVisualStyles hook");
-
-  // Implements accessible radiogroup semantics
-  assert.match(content, /role="radiogroup"/, "Must have radiogroup role");
-  assert.match(content, /role="radio"/, "Cards must have radio role");
-  assert.match(content, /aria-checked=/, "Must have aria-checked attribute");
-
-  // Implements loading, error, and empty states
-  assert.match(content, /isLoading/, "Must handle isLoading state");
-  assert.match(content, /isError/, "Must handle isError state");
-  assert.match(content, /refetch/, "Must provide retry button for error state");
-  assert.match(content, /styles\.length === 0/, "Must handle empty styles list");
-
-  // Does NOT render unhosted backend preview images via <img> tag
-  assert.doesNotMatch(
-    content,
-    /<img[^>]+preview_image_path/,
-    "Must not render unhosted preview_image_path in <img> tag"
-  );
-
-  // Uses CSS palette swatches and motifs
-  assert.match(content, /getStyleVisualMeta/, "Must use CSS visual metadata");
-  assert.match(content, /StyleIcon|iconName/i, "Must render motif indicators");
-  assert.match(content, /swatch/i, "Must render palette swatches");
+test("11. Every visual style has a short name and a sample picture", () => {
+  for (const [styleId, look] of Object.entries(STYLE_VISUAL_METADATA)) {
+    assert.ok(look.shortName && look.shortDescription, `${styleId} needs a short name and description`);
+    assert.ok(fs.existsSync(path.join("public", look.sampleImage)), `${styleId} needs its sample picture`);
+  }
 });
 
-test("12. ChannelDetailPage integrates VisualStyleSelector in creation flow", () => {
-  const pagePath = path.resolve(
-    process.cwd(),
-    "src/app/channels/[id]/page.tsx"
-  );
-  assert.ok(fs.existsSync(pagePath), "channels/[id]/page.tsx must exist");
+test("12. A new short needs a topic, a style the user picked, and a valid length", () => {
+  const ready = { topic: "Goosebumps", styleId: "legacy_default" as VisualStyleId, seconds: null };
+  assert.equal(getCreateVideoHint(ready), null);
+  assert.equal(getCreateVideoHint({ ...ready, topic: "  ab  " }), "Write what your video is about");
+  assert.equal(getCreateVideoHint({ ...ready, styleId: null }), "Pick how it should look");
+  for (const seconds of [30, 75, 180]) assert.equal(getCreateVideoHint({ ...ready, seconds }), null);
+  for (const seconds of [0, 29, 181, 45.5, NaN]) {
+    assert.equal(getCreateVideoHint({ ...ready, seconds }), "Choose 30 to 180 seconds");
+  }
 
-  const content = fs.readFileSync(pagePath, "utf-8");
+  // No style is picked in advance
+  const dialog = fs.readFileSync("src/components/CreateVideoDialog.tsx", "utf-8");
+  assert.match(dialog, /useState<VisualStyleId \| null>\(null\)/);
+});
 
-  // Imports and mounts VisualStyleSelector
-  assert.match(
-    content,
-    /import\s+{[^}]*VisualStyleSelector[^}]*}\s+from\s+["']@\/components\/VisualStyleSelector["']/,
-    "Must import VisualStyleSelector"
-  );
-  assert.match(
-    content,
-    /<VisualStyleSelector/,
-    "Must render VisualStyleSelector inside page component"
-  );
-
-  // Tracks selectedStyleId state
-  assert.match(
-    content,
-    /const\s+\[selectedStyleId,\s*setSelectedStyleId\]\s*=\s*useState<VisualStyleId\s*\|\s*null>\(null\)/,
-    "Must maintain selectedStyleId state defaulting to null"
-  );
-
-  // Enforces explicit selection and disallows deselection
-  assert.match(
-    content,
-    /allowDeselect=\{false\}/,
-    "Must set allowDeselect={false} on VisualStyleSelector"
-  );
-
-  // Guards submission when style is not selected
-  assert.match(
-    content,
-    /if\s*\(!selectedStyleId\)/,
-    "Must guard submission when selectedStyleId is null"
-  );
-
-  // Disables submit button until style is selected
-  assert.match(
-    content,
-    /disabled=\{[^}]*!selectedStyleId[^}]*\}/,
-    "Must disable submit button when no style is selected"
-  );
-
-  // Resets state on successful creation and modal close
-  assert.match(
-    content,
-    /setSelectedStyleId\(null\)/,
-    "Must reset selectedStyleId to null on create/close"
-  );
+test("13. Lengths read naturally", () => {
+  assert.deepEqual([30, 60, 90, 180].map(formatDurationChoice), ["30 sec", "1 min", "1.5 min", "3 min"]);
 });

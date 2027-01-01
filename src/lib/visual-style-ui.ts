@@ -11,6 +11,10 @@ export interface StyleVisualMeta {
   swatches: string[];
   accentBorderClass: string;
   iconName: "cube" | "stickman" | "drama";
+  shortName: string;
+  shortDescription: string;
+  /** A picture the app really made in this style */
+  sampleImage: string;
 }
 
 export const STYLE_VISUAL_METADATA: Record<VisualStyleId, StyleVisualMeta> = {
@@ -21,6 +25,9 @@ export const STYLE_VISUAL_METADATA: Record<VisualStyleId, StyleVisualMeta> = {
     swatches: ["#FFFFFF", "#E0E0E0", "#B0BEC5", "#90CAF9", "#FFE082"],
     accentBorderClass: "border-sky-300",
     iconName: "cube",
+    shortName: "3D cartoon",
+    shortDescription: "Soft and friendly",
+    sampleImage: "/visual-styles/legacy_default.webp",
   },
   stickman_tactical_explainer: {
     gradientClass: "from-slate-900 via-slate-800 to-amber-950/40",
@@ -29,6 +36,9 @@ export const STYLE_VISUAL_METADATA: Record<VisualStyleId, StyleVisualMeta> = {
     swatches: ["#FFFFFF", "#1A1A1A", "#F4A92E", "#9EA6AC", "#151C28"],
     accentBorderClass: "border-amber-400",
     iconName: "stickman",
+    shortName: "Stick people",
+    shortDescription: "Simple and clear",
+    sampleImage: "/visual-styles/stickman_tactical_explainer.webp",
   },
   stylized_2d_narrative: {
     gradientClass: "from-slate-950 via-purple-950/60 to-rose-950/40",
@@ -37,6 +47,9 @@ export const STYLE_VISUAL_METADATA: Record<VisualStyleId, StyleVisualMeta> = {
     swatches: ["#FFFFFF", "#212529", "#5C3A21", "#E91E63", "#FF8DA1"],
     accentBorderClass: "border-purple-400",
     iconName: "drama",
+    shortName: "2D story",
+    shortDescription: "Comic-style drama",
+    sampleImage: "/visual-styles/stylized_2d_narrative.webp",
   },
 };
 

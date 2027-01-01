@@ -549,10 +549,9 @@ test("18. ChangeVisualStyleModal source code contains required elements and safe
   assert.match(content, /role="dialog"/, "Must have dialog role");
   assert.match(content, /aria-modal="true"/, "Must have aria-modal attribute");
 
-  // Invalidation notice warning
-  assert.match(content, /recomposes visual prompts/i, "Must explain visual prompt recomposition");
-  assert.match(content, /invalidates existing scene images/i, "Must explain image and render invalidation");
-  assert.match(content, /voiceover audio are safely preserved/i, "Must clarify audio preservation");
+  // Says what must be made again and what stays
+  assert.match(content, /images, they and the finished video will need to be made again/);
+  assert.match(content, /Your story and\s+voiceover stay/);
 
   // Mutation and disablement safeguards
   assert.match(content, /api\.videos\.updateVisualStyle/, "Must call api.videos.updateVisualStyle");
