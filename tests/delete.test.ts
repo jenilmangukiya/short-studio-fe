@@ -24,6 +24,8 @@ async function withResponse(response: () => Response, run: (calls: string[]) => 
   }
 }
 
+const listOf = (...ids: string[]) => ({ total: ids.length, items: ids.map((id) => ({ id })) });
+
 const errorResponse = (status: number, detail: string) =>
   new Response(JSON.stringify({ detail }), { status, headers: { "Content-Type": "application/json" } });
 
@@ -72,32 +74,32 @@ test("after deletion the video leaves the list and its cached data is dropped", 
   ];
   const keptKeys = [["video", "v2"], ["scene-image", "v2", 1], ["channel", "c1"], ["channels"], ["audio-library", {}]];
   for (const key of [...videoKeys, ...keptKeys]) client.setQueryData(key, "data");
-  const listKey = ["channel", "c1", "videos"];
-  client.setQueryData(listKey, [{ id: "v1" }, { id: "v2" }]);
+  const listKey = ["channel", "c1", "videos", { page: 2 }];
+  client.setQueryData(listKey, listOf("v1", "v2"));
 
   await forgetDeletedVideo(client, "v1", "c1");
 
   for (const key of videoKeys) assert.equal(client.getQueryState(key), undefined, String(key));
   for (const key of keptKeys) assert.equal(client.getQueryData(key), "data", String(key));
-  assert.deepEqual(client.getQueryData(listKey), [{ id: "v2" }]);
+  assert.deepEqual(client.getQueryData(listKey), listOf("v2"));
   assert.equal(client.getQueryState(listKey)?.isInvalidated, true);
   client.clear();
 });
 
 test("a list request already on its way cannot bring the deleted video back", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const listKey = ["channel", "c1", "videos"];
-  client.setQueryData(listKey, [{ id: "v1" }, { id: "v2" }]);
-  let answer: (videos: { id: string }[]) => void = () => {};
+  const listKey = ["channel", "c1", "videos", { page: 2 }];
+  client.setQueryData(listKey, listOf("v1", "v2"));
+  let answer: (list: ReturnType<typeof listOf>) => void = () => {};
   const oldRequest = client
-    .fetchQuery({ queryKey: listKey, queryFn: () => new Promise<{ id: string }[]>((resolve) => (answer = resolve)) })
+    .fetchQuery({ queryKey: listKey, queryFn: () => new Promise<ReturnType<typeof listOf>>((resolve) => (answer = resolve)) })
     .catch(() => undefined);
 
   await forgetDeletedVideo(client, "v1", "c1");
-  answer([{ id: "v1" }, { id: "v2" }]);
+  answer(listOf("v1", "v2"));
   await oldRequest;
 
-  assert.deepEqual(client.getQueryData(listKey), [{ id: "v2" }]);
+  assert.deepEqual(client.getQueryData(listKey), listOf("v2"));
   client.clear();
 });
 
@@ -134,14 +136,15 @@ test("the channel warning says how many videos go with it", () => {
 test("after deletion the channel, its videos and their cached data are dropped", async () => {
   const client = new QueryClient();
   client.setQueryData(["channels"], [{ id: "c1" }, { id: "c2" }]);
-  client.setQueryData(["channel", "c1", "videos"], [{ id: "v1" }]);
+  client.setQueryData(["channel", "c1", "videos", { page: 1 }], listOf("v0"));
+  client.setQueryData(["channel", "c1", "videos", { page: 2 }], listOf("v1"));
   const goneKeys = [["channel", "c1"], ["video", "v1"], ["scene-image", "v1", 1]];
   const keptKeys = [["channel", "c2"], ["channel", "c2", "videos"], ["video", "v2"]];
   for (const key of [...goneKeys, ...keptKeys]) client.setQueryData(key, "data");
 
   await forgetDeletedChannel(client, "c1");
 
-  for (const key of [...goneKeys, ["channel", "c1", "videos"]]) assert.equal(client.getQueryState(key), undefined, String(key));
+  for (const key of [...goneKeys, ["channel", "c1", "videos", { page: 1 }], ["channel", "c1", "videos", { page: 2 }]]) assert.equal(client.getQueryState(key), undefined, String(key));
   for (const key of keptKeys) assert.equal(client.getQueryData(key), "data", String(key));
   assert.deepEqual(client.getQueryData(["channels"]), [{ id: "c2" }]);
   client.clear();

@@ -1713,3 +1713,14 @@ export interface StoryboardBeat {
   final_prompt?: string | null;
 }
 
+/** One page of a channel's videos */
+export interface VideoListOut {
+  items: VideoSummary[];
+  /** Videos matching the search and status filter */
+  total: number;
+  /** The page returned: the last one when a later page was asked for */
+  page: number;
+  page_count: number;
+  /** All videos in the channel, whatever the filters */
+  status_counts: Record<string, number>;
+}

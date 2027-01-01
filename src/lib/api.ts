@@ -1,4 +1,5 @@
 import { getToken, removeToken } from "./auth.ts";
+import { FIRST_PAGE, videoListQuery, type VideoListView } from "./video-list.ts";
 import type {
   User,
   UserCreate,
@@ -9,6 +10,7 @@ import type {
   VideoSummary,
   VideoDetail,
   VideoCreate,
+  VideoListOut,
   JobOut,
   AudioRegenerateRequest,
   AudioPlanRegenerateRequest,
@@ -260,8 +262,8 @@ export const api = {
   },
 
   videos: {
-    async listByChannel(channelId: string): Promise<VideoSummary[]> {
-      return request<VideoSummary[]>(`/api/channels/${channelId}/videos`);
+    async listByChannel(channelId: string, view: VideoListView = FIRST_PAGE): Promise<VideoListOut> {
+      return request<VideoListOut>(`/api/channels/${channelId}/videos${videoListQuery(view)}`);
     },
 
     async create(channelId: string, data: VideoCreate): Promise<VideoSummary> {

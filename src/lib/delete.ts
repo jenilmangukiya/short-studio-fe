@@ -1,6 +1,6 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { api, ApiError } from "./api.ts";
-import type { Channel, VideoSummary } from "./types.ts";
+import type { Channel, VideoListOut } from "./types.ts";
 
 /** Deletes a video. */
 export function deleteVideo(videoId: string): Promise<void> {
@@ -34,7 +34,7 @@ export function isQueryAboutVideo(queryKey: QueryKey, videoId: string): boolean 
   return queryKey[0] !== "channel" && queryKey[1] === videoId;
 }
 
-/** Takes a deleted video out of its channel's list and drops everything cached about it. */
+/** Takes a deleted video out of every loaded page of its channel's list and drops everything cached about it. */
 export async function forgetDeletedVideo(
   queryClient: QueryClient,
   videoId: string,
@@ -45,14 +45,19 @@ export async function forgetDeletedVideo(
 
   // Stop requests in flight first, so an old answer cannot bring the video back.
   await Promise.all([queryClient.cancelQueries({ queryKey: listKey }), queryClient.cancelQueries(aboutVideo)]);
-  queryClient.setQueryData<VideoSummary[]>(listKey, (videos) => videos?.filter((video) => video.id !== videoId));
+  queryClient.setQueriesData<VideoListOut>({ queryKey: listKey }, (list) => {
+    if (!list?.items.some((video) => video.id === videoId)) return list;
+    return { ...list, total: list.total - 1, items: list.items.filter((video) => video.id !== videoId) };
+  });
   queryClient.removeQueries(aboutVideo);
   await queryClient.invalidateQueries({ queryKey: listKey });
 }
 
 /** Takes a deleted channel out of the channel list and drops everything cached about it and its videos. */
 export async function forgetDeletedChannel(queryClient: QueryClient, channelId: string): Promise<void> {
-  const videos = queryClient.getQueryData<VideoSummary[]>(["channel", channelId, "videos"]) ?? [];
+  const videos = queryClient
+    .getQueriesData<VideoListOut>({ queryKey: ["channel", channelId, "videos"] })
+    .flatMap(([, list]) => list?.items ?? []);
   const aboutChannel = {
     predicate: ({ queryKey }: { queryKey: QueryKey }) =>
       (queryKey[0] === "channel" && queryKey[1] === channelId) ||

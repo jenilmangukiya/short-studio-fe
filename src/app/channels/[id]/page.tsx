@@ -1,8 +1,9 @@
 "use client";
 
-import { use, useState, Suspense } from "react";
+import { use, useEffect, useRef, useState, Suspense } from "react";
 import Link from "next/link";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AuthGuard } from "@/components/AuthGuard";
 import { api, formatErrorMessage } from "@/lib/api";
 import { getChannelVisualStyle } from "@/lib/types";
@@ -17,12 +18,18 @@ import {
 } from "@/lib/types";
 import {
   computeVideoMetrics,
-  filterAndSortVideos,
-  type VideoSortOption,
   type VideoViewMode,
 } from "@/lib/video-ui";
+import {
+  changeVideoListView,
+  FIRST_PAGE,
+  readVideoListView,
+  videoListQuery,
+  type VideoListView,
+} from "@/lib/video-list";
 import { DeleteVideoDialog } from "@/components/DeleteVideoDialog";
 import { ChannelMetricsRibbon } from "@/components/ChannelMetricsRibbon";
+import { Pagination } from "@/components/Pagination";
 import { VideoToolbar } from "@/components/VideoToolbar";
 import { VideoGridCard } from "@/components/VideoGridCard";
 import { VideoListRow } from "@/components/VideoListRow";
@@ -79,10 +86,26 @@ function ChannelVideosContent({ channelId }: { channelId: string }) {
 
   const [videoToDelete, setVideoToDelete] = useState<VideoSummary | null>(null);
 
-  // Search, Filter, Sort & View Mode state
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [sortBy, setSortBy] = useState<VideoSortOption>("newest");
+  // Page, search, filter and order live in the address, so Back returns to the same page
+  const view = readVideoListView(useSearchParams());
+  const [searchInput, setSearchInput] = useState(view.search);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const changeView = (change: Partial<VideoListView>) => {
+    const current = readVideoListView(new URLSearchParams(window.location.search));
+    const query = videoListQuery(changeVideoListView(current, change));
+    window.history.replaceState(null, "", window.location.pathname + query);
+  };
+
+  // Search once the user stops typing
+  const typedSearch = searchInput.trim();
+  useEffect(() => {
+    if (typedSearch === view.search) return;
+    const timer = setTimeout(() => changeView({ search: typedSearch }), 300);
+    return () => clearTimeout(timer);
+  }, [typedSearch, view.search]);
+
+  // View mode state
   const [viewMode, setViewMode] = useState<VideoViewMode>(() => {
     if (typeof window === "undefined") return "grid";
     try {
@@ -116,12 +139,14 @@ function ChannelVideosContent({ channelId }: { channelId: string }) {
   });
 
   const {
-    data: videos,
+    data: videoList,
     isLoading: isLoadingVideos,
+    isPlaceholderData: isChangingPage,
     error: videosError,
   } = useQuery({
-    queryKey: ["channel", channelId, "videos"],
-    queryFn: () => api.videos.listByChannel(channelId),
+    queryKey: ["channel", channelId, "videos", view],
+    queryFn: () => api.videos.listByChannel(channelId, view),
+    placeholderData: keepPreviousData,
   });
 
   // Create Video Mutation
@@ -179,8 +204,8 @@ function ChannelVideosContent({ channelId }: { channelId: string }) {
   };
 
   const isLoading = isLoadingChannel || isLoadingVideos;
-  const metrics = computeVideoMetrics(videos || []);
-  const filteredVideos = filterAndSortVideos(videos || [], searchQuery, statusFilter, sortBy);
+  const metrics = computeVideoMetrics(videoList?.status_counts);
+  const videos = videoList?.items ?? [];
   const activeStyle = channel ? getChannelVisualStyle(channel.settings) : null;
 
   return (
@@ -315,24 +340,24 @@ function ChannelVideosContent({ channelId }: { channelId: string }) {
       )}
 
       {/* Content Section: Toolbar & Video Cards */}
-      {!isLoading && videos && (
-        <div className="space-y-4">
+      {!isLoading && videoList && (
+        <div ref={listRef} className="scroll-mt-20 space-y-4">
           {/* Creator Toolbar */}
           <VideoToolbar
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            statusFilter={statusFilter}
-            onStatusFilterChange={setStatusFilter}
-            sortBy={sortBy}
-            onSortChange={setSortBy}
+            searchQuery={searchInput}
+            onSearchChange={setSearchInput}
+            statusFilter={view.status}
+            onStatusFilterChange={(status) => changeView({ status })}
+            sortBy={view.sort}
+            onSortChange={(sort) => changeView({ sort })}
             viewMode={viewMode}
             onViewModeChange={handleViewModeChange}
             metrics={metrics}
-            filteredCount={filteredVideos.length}
+            filteredCount={videoList.total}
           />
 
           {/* Empty State when channel has 0 videos */}
-          {videos.length === 0 && (
+          {metrics.total === 0 && (
             <div className="text-center py-16 px-4 bg-white rounded-2xl border border-dashed border-slate-300 space-y-4 shadow-2xs">
               <div className="mx-auto w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 text-2xl shadow-inner">
                 🎬
@@ -357,7 +382,7 @@ function ChannelVideosContent({ channelId }: { channelId: string }) {
           )}
 
           {/* Empty State when search/filter has no match */}
-          {videos.length > 0 && filteredVideos.length === 0 && (
+          {metrics.total > 0 && videoList.total === 0 && (
             <div className="text-center py-12 px-4 bg-white rounded-2xl border border-slate-200 space-y-3 shadow-2xs">
               <span className="text-2xl">🔍</span>
               <h3 className="text-sm font-bold text-slate-800">No matching shorts found</h3>
@@ -367,8 +392,8 @@ function ChannelVideosContent({ channelId }: { channelId: string }) {
               <button
                 type="button"
                 onClick={() => {
-                  setSearchQuery("");
-                  setStatusFilter("all");
+                  setSearchInput("");
+                  changeView({ search: FIRST_PAGE.search, status: FIRST_PAGE.status });
                 }}
                 className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
               >
@@ -378,9 +403,11 @@ function ChannelVideosContent({ channelId }: { channelId: string }) {
           )}
 
           {/* Video List Output: Grid Mode */}
-          {filteredVideos.length > 0 && viewMode === "grid" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4.5">
-              {filteredVideos.map((vid) => (
+          {videos.length > 0 && viewMode === "grid" && (
+            <div
+              className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4.5 ${isChangingPage ? "opacity-50" : ""}`}
+            >
+              {videos.map((vid) => (
                 <VideoGridCard
                   key={vid.id}
                   video={vid}
@@ -391,9 +418,9 @@ function ChannelVideosContent({ channelId }: { channelId: string }) {
           )}
 
           {/* Video List Output: List Mode */}
-          {filteredVideos.length > 0 && viewMode === "list" && (
-            <div className="space-y-2.5">
-              {filteredVideos.map((vid) => (
+          {videos.length > 0 && viewMode === "list" && (
+            <div className={`space-y-2.5 ${isChangingPage ? "opacity-50" : ""}`}>
+              {videos.map((vid) => (
                 <VideoListRow
                   key={vid.id}
                   video={vid}
@@ -402,6 +429,16 @@ function ChannelVideosContent({ channelId }: { channelId: string }) {
               ))}
             </div>
           )}
+
+          <Pagination
+            page={videoList.page}
+            pageCount={videoList.page_count}
+            disabled={isChangingPage}
+            onPageChange={(page) => {
+              changeView({ page });
+              listRef.current?.scrollIntoView();
+            }}
+          />
         </div>
       )}
 

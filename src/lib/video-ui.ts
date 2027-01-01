@@ -1,4 +1,4 @@
-import type { JobOut, VideoSummary, VideoStatus } from "./types";
+import type { JobOut, VideoStatus } from "./types";
 
 export function shouldPollVideoJobs(
   isAnyVideoStepRunning: boolean,
@@ -128,68 +128,19 @@ export interface VideoMetricsSummary {
   completionRate: number;
 }
 
-export function computeVideoMetrics(videos: VideoSummary[] = []): VideoMetricsSummary {
-  const total = videos.length;
-  let completed = 0;
-  let inProgress = 0;
-  let draft = 0;
-  let failed = 0;
-
-  for (const v of videos) {
-    if (v.status === "completed") completed++;
-    else if (v.status === "in_progress") inProgress++;
-    else if (v.status === "failed") failed++;
-    else draft++;
-  }
-
-  const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+/** Turns the backend's count per status into the numbers shown for the whole channel. */
+export function computeVideoMetrics(statusCounts: Record<string, number> = {}): VideoMetricsSummary {
+  const total = Object.values(statusCounts).reduce((sum, count) => sum + count, 0);
+  const completed = statusCounts.completed ?? 0;
+  const inProgress = statusCounts.in_progress ?? 0;
+  const failed = statusCounts.failed ?? 0;
 
   return {
     total,
     completed,
     inProgress,
-    draft,
+    draft: total - completed - inProgress - failed,
     failed,
-    completionRate,
+    completionRate: total > 0 ? Math.round((completed / total) * 100) : 0,
   };
-}
-
-export function filterAndSortVideos(
-  videos: VideoSummary[] = [],
-  searchQuery: string = "",
-  statusFilter: string = "all",
-  sortBy: VideoSortOption = "newest"
-): VideoSummary[] {
-  let result = [...videos];
-
-  // 1. Status Filter
-  if (statusFilter !== "all") {
-    result = result.filter((v) => v.status === statusFilter);
-  }
-
-  // 2. Search Query Filter
-  const q = searchQuery.trim().toLowerCase();
-  if (q.length > 0) {
-    result = result.filter(
-      (v) =>
-        v.topic.toLowerCase().includes(q) ||
-        (v.description && v.description.toLowerCase().includes(q))
-    );
-  }
-
-  // 3. Sort
-  result.sort((a, b) => {
-    if (sortBy === "newest") {
-      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-    }
-    if (sortBy === "oldest") {
-      return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-    }
-    if (sortBy === "title") {
-      return a.topic.localeCompare(b.topic);
-    }
-    return 0;
-  });
-
-  return result;
 }
