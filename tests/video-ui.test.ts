@@ -137,7 +137,7 @@ test("11. Video detail header: compact layout, clamped description, and manually
   assert.ok(pageSource.indexOf("{video.description}") > pageSource.indexOf('data-testid="video-details"'));
 
   // 3. Watch / Hide button
-  assert.match(pageSource, /setIsPreviewExpanded\(\(prev\)\s*=>\s*!prev\)/);
+  assert.match(pageSource, /showInMain\(isWatching \? "step" : "video"\)/);
   assert.match(pageSource, /▶ Watch/);
 
   // 4. The player shows only for a finished video after the user opens it

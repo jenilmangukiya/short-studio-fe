@@ -1713,6 +1713,25 @@ export interface StoryboardBeat {
   final_prompt?: string | null;
 }
 
+/** Optional YouTube title ideas, description and tags for a video. */
+export interface PublishDetails {
+  /** Best first. */
+  titles: { text: string; score: number; reason: string }[];
+  description: string;
+  tags: string[];
+  created_at: string;
+}
+
+export interface PublishDetailsOut {
+  status: "idle" | "working" | "failed";
+  error: string | null;
+  /** False until the video has a finished script. */
+  can_create: boolean;
+  /** The script changed after these were made. */
+  outdated: boolean;
+  details: PublishDetails | null;
+}
+
 /** One page of a channel's videos */
 export interface VideoListOut {
   items: VideoSummary[];

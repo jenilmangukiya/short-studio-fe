@@ -11,6 +11,7 @@ import type {
   VideoDetail,
   VideoCreate,
   VideoListOut,
+  PublishDetailsOut,
   JobOut,
   AudioRegenerateRequest,
   AudioPlanRegenerateRequest,
@@ -305,6 +306,19 @@ export const api = {
     async delete(id: string): Promise<void> {
       return request<void>(`/api/videos/${id}`, {
         method: "DELETE",
+      });
+    },
+
+    async getPublishDetails(id: string): Promise<PublishDetailsOut> {
+      return request<PublishDetailsOut>(`/api/videos/${id}/publish-details`);
+    },
+
+    /** With a prompt the saved text is changed as asked. Without one everything is written fresh. */
+    async createPublishDetails(id: string, prompt = ""): Promise<PublishDetailsOut> {
+      return request<PublishDetailsOut>(`/api/videos/${id}/publish-details`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: prompt.trim() || null }),
       });
     },
 

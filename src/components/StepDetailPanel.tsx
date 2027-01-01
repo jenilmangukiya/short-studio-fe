@@ -32,7 +32,7 @@ import { evaluateRenderStaleness, parseAndValidateStoryboard } from "@/lib/story
 import { imageInvalidationRegistry } from "@/lib/visual-style-ui";
 
 interface StepDetailPanelProps {
-  /** The page already says above the steps what to do with this step, so do not say it twice. */
+  /** The page already says next to the steps what to do with this step, so do not say it twice. */
   isExplainedAbove?: boolean;
   step: StepOut;
   allSteps: StepOut[];
@@ -297,47 +297,28 @@ export function StepDetailPanel({
       }`}
     >
       {/* Panel Header */}
-      <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 bg-slate-50/50">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold text-sm shadow-xs">
-            {step.position}
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 className="text-lg font-bold text-slate-900">{getPipelineStepLabel(step.name)}</h2>
-              <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${getBadgeStyle(
-                  step.status
-                )}`}
-              >
-                {getStepStatusLabel(step.status)}
-              </span>
-            </div>
-
-            {/* Timestamps & Live Duration */}
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 mt-1">
-              {step.started_at && (
-                <span>Started: {new Date(step.started_at).toLocaleTimeString()}</span>
-              )}
-              {step.finished_at && (
-                <span>Finished: {new Date(step.finished_at).toLocaleTimeString()}</span>
-              )}
-              {isRunning && (
-                <span className="font-semibold text-blue-600 flex items-center gap-1.5">
-                  <span className="inline-block h-2 w-2 rounded-full bg-blue-600 animate-ping" />
-                  Running for {formatElapsed(elapsedSeconds)}
-                </span>
-              )}
-            </div>
-          </div>
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-100 px-5 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h2 className="text-base font-bold text-slate-900">{getPipelineStepLabel(step.name)}</h2>
+          <span
+            title={step.finished_at ? `Finished ${new Date(step.finished_at).toLocaleString()}` : undefined}
+            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${getBadgeStyle(
+              step.status
+            )}`}
+          >
+            {getStepStatusLabel(step.status)}
+          </span>
+          {isRunning && step.started_at && (
+            <span className="text-xs font-semibold text-blue-600">for {formatElapsed(elapsedSeconds)}</span>
+          )}
         </div>
 
         {/* Action buttons: History & Rerun */}
-        <div className="flex items-center gap-2 self-start sm:self-center">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setIsHistoryOpen(true)}
-            className="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 shadow-2xs transition cursor-pointer flex items-center gap-1.5"
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 shadow-2xs transition cursor-pointer flex items-center gap-1.5"
           >
             <span>📜</span>
             <span>History {step.revisions_count ? `(${step.revisions_count})` : ""}</span>
@@ -353,7 +334,7 @@ export function StepDetailPanel({
                 ? "Finish the Images step first."
                 : undefined
             }
-            className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 shadow-2xs transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 shadow-2xs transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             Rerun Step...
           </button>
@@ -363,7 +344,7 @@ export function StepDetailPanel({
       {isRunning && jobDetails}
 
       {/* Panel Body */}
-      <div className="p-5 sm:p-6 space-y-5">
+      <div className="p-5 space-y-5">
         {isLegacyCreative && (
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
             This video was made with an older version. You can read and approve this step, but not change it.

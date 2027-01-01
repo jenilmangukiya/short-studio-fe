@@ -7,12 +7,14 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AuthGuard } from "@/components/AuthGuard";
 import { StepStepper } from "@/components/StepStepper";
 import { StepDetailPanel } from "@/components/StepDetailPanel";
+import { PublishDetailsNavItem, PublishDetailsPanel } from "@/components/PublishDetailsPanel";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { api, formatErrorMessage } from "@/lib/api";
 import { isPipelineStepName } from "@/lib/types";
 import { getCreativeDurationSummary } from "@/lib/creative-ui";
 import { formatFullDateTime, shouldPollVideoJobs } from "@/lib/video-ui";
 import { getVideoLengthLabel, getVideoPageState } from "@/lib/video-page-ui";
+import { getScriptVersion, publishDetailsKey } from "@/lib/publish-details";
 import { useVisualStyles } from "@/lib/useVisualStyles";
 import {
   getVideoEffectiveStyleId,
@@ -62,6 +64,8 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [isPreviewExpanded, setIsPreviewExpanded] = useState(false);
+  const [isPublishOpen, setIsPublishOpen] = useState(false);
+  const mainRef = useRef<HTMLDivElement>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [isConfirmingFinishAll, setIsConfirmingFinishAll] = useState(false);
   const [isChangeStyleModalOpen, setIsChangeStyleModalOpen] = useState(false);
@@ -128,6 +132,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
     queryClient.invalidateQueries({ queryKey: ["video-audio", videoId] });
     queryClient.invalidateQueries({ queryKey: ["video-blob", videoId] });
     queryClient.invalidateQueries({ queryKey: ["video-subtitles", videoId] });
+    queryClient.invalidateQueries({ queryKey: publishDetailsKey(videoId) });
   };
 
   // Poll background jobs while video pipeline has started and a job/step is active
@@ -336,17 +341,31 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
           currentStep.position > sbStepPosition)
     );
 
-  // Selection handlers
-  const handleSelectStep = (stepName: string) => {
-    setIsFollowing(false);
-    setSelectedStepName(stepName);
-    setStepInUrl(stepName);
+  // Selection handlers. The right side shows one thing at a time, starting from its top.
+  const showInMain = (view: "step" | "publish" | "video") => {
+    setIsPublishOpen(view === "publish");
+    setIsPreviewExpanded(view === "video");
+    const main = mainRef.current;
+    if (main && main.getBoundingClientRect().top < 0) main.scrollIntoView();
   };
 
   const handleGoToCurrent = () => {
     setIsFollowing(true);
     setSelectedStepName(null);
     removeStepFromUrl();
+    showInMain("step");
+  };
+
+  const handleSelectStep = (stepName: string) => {
+    // Opening the current step also follows the video to the next step later.
+    if (stepName === currentStepName) {
+      handleGoToCurrent();
+      return;
+    }
+    setIsFollowing(false);
+    setSelectedStepName(stepName);
+    setStepInUrl(stepName);
+    showInMain("step");
   };
 
   // File download handler (uses the same canonical captioned MP4 as VideoPlayer)
@@ -384,6 +403,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
     isStoryboardBlocked: isBlockedByInvalidStoryboard,
   });
   const isVideoReady = video?.status === "completed" && !isStoryboardAudioDirectionStale;
+  const isWatching = isVideoReady && isPreviewExpanded;
   const stepsLeft = sortedSteps.filter((s) => s.status !== "done").length;
   const canFinishAll =
     ["check", "next", "outdated", "failed"].includes(pageState.kind) &&
@@ -417,7 +437,7 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {/* Breadcrumb Navigation */}
       <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
         <Link href="/channels" className="hover:text-indigo-600 transition">
@@ -434,10 +454,6 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
         ) : (
           <span>Channel</span>
         )}
-        <span>/</span>
-        <span className="text-slate-800 font-semibold truncate max-w-md">
-          {video?.topic || "Video"}
-        </span>
       </div>
 
       {/* Main Error Alert */}
@@ -483,45 +499,31 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
 
       {video && (
         <>
-          {/* Title with one short line about the look and the length */}
-          <div>
-            <h1 className="text-2xl font-bold leading-snug tracking-tight text-slate-900">{video.topic}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-slate-600">
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true">🎨</span>
-                {styleDisplayName.replace(/^Legacy Default — /, "")}
+          {/* Title, look and length, with the less used buttons on the right */}
+          <div className="pb-2">
+            <div className="flex items-start justify-between gap-6">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-0.5">
+                <h1 className="text-xl font-bold leading-snug tracking-tight text-slate-900">{video.topic}</h1>
+                <p className="text-sm text-slate-500">{lengthLabel}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setStyleSuccessMessage(null);
-                    setIsChangeStyleModalOpen(true);
-                  }}
-                  disabled={isAnyRunning}
-                  title={isAnyRunning ? "Wait until the current step is finished" : "Change how the video looks"}
-                  className="font-semibold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                  onClick={() => setIsDetailsOpen((prev) => !prev)}
+                  aria-expanded={isDetailsOpen}
+                  aria-controls="video-details"
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
                 >
-                  Change Style
+                  {isDetailsOpen ? "Hide details ▴" : "Style & details ▾"}
                 </button>
-              </span>
-              <span>
-                <span aria-hidden="true">⏱</span> {lengthLabel}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsDetailsOpen((prev) => !prev)}
-                aria-expanded={isDetailsOpen}
-                aria-controls="video-details"
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer"
-              >
-                {isDetailsOpen ? "Hide details ▴" : "Details ▾"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsDeleteDialogOpen(true)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 cursor-pointer"
-              >
-                Delete
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDeleteDialogOpen(true)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
             </div>
             {isDetailsOpen && (
               <div
@@ -555,6 +557,18 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
                     </p>
                     {styleDescription && <p className="text-xs text-slate-500">{styleDescription}</p>}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStyleSuccessMessage(null);
+                      setIsChangeStyleModalOpen(true);
+                    }}
+                    disabled={isAnyRunning}
+                    title={isAnyRunning ? "Wait until the current step is finished" : "Change how the video looks"}
+                    className="ml-auto shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Change Style
+                  </button>
                 </div>
                 <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
                   {[
@@ -594,173 +608,187 @@ function VideoDetailContent({ videoId }: { videoId: string }) {
             )}
           </div>
 
-          {/* What to do now: one message and one main button */}
-          <div
-            className={`rounded-2xl border p-5 ${
-              pageState.kind === "failed"
-                ? "border-red-200 bg-red-50"
-                : pageState.kind === "ready"
-                ? "border-emerald-200 bg-emerald-50"
-                : ["sound_outdated", "storyboard_broken", "outdated"].includes(pageState.kind)
-                ? "border-amber-200 bg-amber-50"
-                : "border-indigo-200 bg-indigo-50"
-            }`}
-            data-testid="what-to-do-now"
-            data-kind={pageState.kind}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex min-w-0 flex-1 items-center gap-3.5" role="status">
-                {pageState.kind === "working" && (
-                  <span className="h-6 w-6 shrink-0 animate-spin rounded-full border-[3px] border-indigo-200 border-t-indigo-600" />
-                )}
-                <div className="min-w-0">
-                  <h2 className="text-lg font-bold text-slate-900">{pageState.title}</h2>
-                  <p className="mt-0.5 max-w-2xl text-sm text-slate-700">{pageState.text}</p>
+          <div className={hasStarted ? "grid items-start gap-5 md:grid-cols-[15rem_minmax(0,1fr)]" : ""}>
+            {/* Left side: what to do now, then the steps. It stays in view while the right side scrolls. */}
+            <aside
+              className={
+                hasStarted
+                  ? "space-y-3 md:sticky md:top-20 md:max-h-[calc(100vh-6rem)] md:overflow-y-auto"
+                  : "mx-auto max-w-md pt-10"
+              }
+            >
+              <div
+                className={`rounded-2xl border p-4 ${
+                  pageState.kind === "failed"
+                    ? "border-red-200 bg-red-50"
+                    : pageState.kind === "ready"
+                    ? "border-emerald-200 bg-emerald-50"
+                    : ["sound_outdated", "storyboard_broken", "outdated"].includes(pageState.kind)
+                    ? "border-amber-200 bg-amber-50"
+                    : "border-indigo-200 bg-indigo-50"
+                }`}
+                data-testid="what-to-do-now"
+                data-kind={pageState.kind}
+              >
+                <div role="status">
+                  <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                    {pageState.kind === "working" && (
+                      <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600" />
+                    )}
+                    {pageState.title}
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-700">{pageState.text}</p>
                 </div>
-              </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {isVideoReady && (
-                  <>
+                  <div className="mt-3 flex gap-2">
                     <button
                       type="button"
-                      onClick={() => setIsPreviewExpanded((prev) => !prev)}
-                      className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 cursor-pointer"
+                      onClick={() => showInMain(isWatching ? "step" : "video")}
+                      className="flex-1 rounded-lg bg-indigo-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 cursor-pointer"
                     >
-                      {isPreviewExpanded ? "Hide video" : "▶ Watch"}
+                      {isWatching ? "Hide video" : "▶ Watch"}
                     </button>
                     <button
                       type="button"
                       onClick={handleDownload}
                       disabled={downloading}
-                      className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                      className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 cursor-pointer disabled:opacity-50"
                     >
                       {downloading ? "Preparing..." : "Download"}
                     </button>
-                  </>
+                  </div>
                 )}
                 {pageState.button && !isAlreadyOpen && (
                   <button
                     type="button"
                     onClick={handleMainAction}
                     disabled={isBusy || (isBlockedByInvalidStoryboard && !opensStoryboard)}
-                    className="rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mt-3 w-full rounded-lg bg-indigo-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                     data-testid="main-action-button"
                   >
                     {isBusy ? "Please wait..." : pageState.button}
                   </button>
                 )}
-              </div>
-            </div>
 
-            {canFinishAll && (
-              <div className="mt-3 border-t border-slate-900/10 pt-3 text-sm">
-                {isConfirmingFinishAll ? (
-                  <div className="flex flex-wrap items-center gap-3" data-testid="finish-all-confirm">
-                    <p className="text-slate-800">
-                      {pageState.kind === "check" ? "This approves this step and makes" : "This makes"} everything
-                      that is left, without stopping for you to check. Are you sure?
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        runAllMutation.mutate(pageState.kind === "check" ? pageState.stepName : null)
-                      }
-                      disabled={isBusy}
-                      className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900 cursor-pointer disabled:opacity-50"
-                    >
-                      {runAllMutation.isPending ? "Starting..." : "Yes, finish everything"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsConfirmingFinishAll(false)}
-                      className="text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-x-5 gap-y-1">
-                    <button
-                      type="button"
-                      onClick={() => setIsConfirmingFinishAll(true)}
-                      disabled={isBusy}
-                      className="text-xs font-semibold text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline cursor-pointer disabled:opacity-50"
-                    >
-                      Finish everything without asking me
-                    </button>
-                    {pageState.kind === "check" && currentStep && (
-                      <button
-                        type="button"
-                        onClick={() => approveMutation.mutate({ stepName: currentStep.name, autoAdvance: false })}
-                        disabled={isBusy}
-                        className="text-xs font-semibold text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline cursor-pointer disabled:opacity-50"
-                      >
-                        Approve, but wait before the next step
-                      </button>
+                {canFinishAll && (
+                  <div className="mt-3 border-t border-slate-900/10 pt-3">
+                    {isConfirmingFinishAll ? (
+                      <div className="space-y-2" data-testid="finish-all-confirm">
+                        <p className="text-xs text-slate-800">
+                          {pageState.kind === "check" ? "This approves this step and makes" : "This makes"} everything
+                          that is left, without stopping for you to check. Are you sure?
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            runAllMutation.mutate(pageState.kind === "check" ? pageState.stepName : null)
+                          }
+                          disabled={isBusy}
+                          className="rounded-lg bg-slate-800 mr-3 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900 cursor-pointer disabled:opacity-50"
+                        >
+                          {runAllMutation.isPending ? "Starting..." : "Yes, finish everything"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsConfirmingFinishAll(false)}
+                          className="text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-start gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsConfirmingFinishAll(true)}
+                          disabled={isBusy}
+                          className="text-left text-xs font-semibold text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline cursor-pointer disabled:opacity-50"
+                        >
+                          Finish everything for me
+                        </button>
+                        {pageState.kind === "check" && currentStep && (
+                          <button
+                            type="button"
+                            onClick={() => approveMutation.mutate({ stepName: currentStep.name, autoAdvance: false })}
+                            disabled={isBusy}
+                            className="text-left text-xs font-semibold text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            Approve, but don&apos;t continue
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
               </div>
+
+              {hasStarted && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-2">
+                  <StepStepper
+                    steps={sortedSteps}
+                    shownStepName={isPublishOpen || isWatching ? null : shownStepName}
+                    onSelectStep={handleSelectStep}
+                  />
+                  <PublishDetailsNavItem
+                    videoId={videoId}
+                    scriptVersion={getScriptVersion(sortedSteps)}
+                    isOpen={isPublishOpen}
+                    onOpen={() => showInMain("publish")}
+                  />
+                </div>
+              )}
+            </aside>
+
+            {/* Right side: the one thing that is open */}
+            {hasStarted && (
+              <div ref={mainRef} className="min-w-0 scroll-mt-20">
+                {isWatching ? (
+                  <div className="flex justify-center rounded-2xl border border-slate-200 bg-white p-5">
+                    <VideoPlayer videoId={videoId} topic={video.topic} className="w-full" showDownloadButton={false} />
+                  </div>
+                ) : isPublishOpen ? (
+                  <PublishDetailsPanel videoId={videoId} scriptVersion={getScriptVersion(sortedSteps)} />
+                ) : (
+                  selectedStep && (
+                    <StepDetailPanel
+                      step={selectedStep}
+                      allSteps={sortedSteps}
+                      isAnyRunning={isAnyRunning}
+                      jobs={jobs ?? []}
+                      jobsUpdatedAt={jobsUpdatedAt}
+                      jobsPollingFailed={jobsPollingFailed}
+                      videoId={videoId}
+                      topic={video.topic}
+                      isExplainedAbove={pageState.stepName === selectedStep.name}
+                      visualStyleSnapshot={video.visual_style_snapshot}
+                      durationMode={video.duration_mode}
+                      targetDuration={video.target_duration}
+                      onRerun={async (stepName, prompt) => {
+                        await rerunMutation.mutateAsync({ stepName, prompt });
+                      }}
+                      onApprove={async (stepName, autoAdvance) => {
+                        await approveMutation.mutateAsync({ stepName, autoAdvance });
+                      }}
+                      onUpdateContent={async (stepName, output, summary) => {
+                        await updateContentMutation.mutateAsync({ stepName, output, summary });
+                      }}
+                      onRollback={async (stepName, version) => {
+                        await rollbackMutation.mutateAsync({ stepName, version });
+                      }}
+                      onTriggerStandardRender={async () => {
+                        const rStep = sortedSteps.find((s) => s.name === "render");
+                        if (rStep && rStep.status !== "pending" && rStep.status !== "stale") {
+                          await rerunMutation.mutateAsync({ stepName: "render" });
+                        }
+                        await nextMutation.mutateAsync();
+                      }}
+                    />
+                  )
+                )}
+              </div>
             )}
           </div>
-
-          {isVideoReady && isPreviewExpanded && (
-            <div className="flex justify-center rounded-2xl border border-slate-200 bg-white p-6">
-              <VideoPlayer videoId={videoId} topic={video.topic} showDownloadButton={false} />
-            </div>
-          )}
-
-          {/* Step row and the opened step */}
-          {hasStarted && (
-            <div className="space-y-4">
-              {/* Stepper Navigation */}
-              <StepStepper
-                steps={sortedSteps}
-                shownStepName={shownStepName}
-                currentStepName={currentStepName}
-                onSelectStep={handleSelectStep}
-                onGoToCurrent={handleGoToCurrent}
-              />
-
-              {/* Single Detail Panel for Selected Step */}
-              {selectedStep && (
-                <StepDetailPanel
-                  step={selectedStep}
-                  allSteps={sortedSteps}
-                  isAnyRunning={isAnyRunning}
-                  jobs={jobs ?? []}
-                  jobsUpdatedAt={jobsUpdatedAt}
-                  jobsPollingFailed={jobsPollingFailed}
-                  videoId={videoId}
-                  topic={video.topic}
-                  isExplainedAbove={pageState.stepName === selectedStep.name}
-                  visualStyleSnapshot={video.visual_style_snapshot}
-                  durationMode={video.duration_mode}
-                  targetDuration={video.target_duration}
-                  onRerun={async (stepName, prompt) => {
-                    await rerunMutation.mutateAsync({ stepName, prompt });
-                  }}
-                  onApprove={async (stepName, autoAdvance) => {
-                    await approveMutation.mutateAsync({ stepName, autoAdvance });
-                  }}
-                  onUpdateContent={async (stepName, output, summary) => {
-                    await updateContentMutation.mutateAsync({ stepName, output, summary });
-                  }}
-                  onRollback={async (stepName, version) => {
-                    await rollbackMutation.mutateAsync({ stepName, version });
-                  }}
-                  onTriggerStandardRender={async () => {
-                    const rStep = sortedSteps.find((s) => s.name === "render");
-                    if (rStep && rStep.status !== "pending" && rStep.status !== "stale") {
-                      await rerunMutation.mutateAsync({ stepName: "render" });
-                    }
-                    await nextMutation.mutateAsync();
-                  }}
-                />
-              )}
-            </div>
-          )}
 
           {isDeleteDialogOpen && (
             <DeleteVideoDialog

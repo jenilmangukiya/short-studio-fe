@@ -275,7 +275,7 @@ export function VideoPlayer({
     <div className={`relative flex flex-col items-center ${className}`}>
       {/* 9:16 Vertical Video Frame */}
       <div
-        className={`relative w-full max-w-[320px] sm:max-w-[360px] ${aspectRatio} rounded-2xl bg-black border border-slate-800 shadow-2xl overflow-hidden flex items-center justify-center`}
+        className={`relative w-full max-w-[clamp(14rem,calc((100vh-18rem)*9/16),22.5rem)] ${aspectRatio} rounded-2xl bg-black border border-slate-800 shadow-2xl overflow-hidden flex items-center justify-center`}
       >
         {/* 1. Rendering / Burning Captions In-Progress Placeholder */}
         {isActivelyProcessing && (

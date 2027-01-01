@@ -7,10 +7,9 @@ import { getStepStatusLabel } from "@/lib/video-page-ui";
 
 interface StepStepperProps {
   steps: StepOut[];
-  shownStepName: string;
-  currentStepName: string;
+  /** Null while something other than a step is open. */
+  shownStepName: string | null;
   onSelectStep: (stepName: string) => void;
-  onGoToCurrent: () => void;
 }
 
 /** Circle and text look for each status. Steps that have not started stay grey. */
@@ -31,22 +30,17 @@ function getStatusLook(status: string): { circle: string; text: string; icon: st
   }
 }
 
-export function StepStepper({
-  steps,
-  shownStepName,
-  currentStepName,
-  onSelectStep,
-  onGoToCurrent,
-}: StepStepperProps) {
+/** The video's steps as a compact list. Only steps that need attention say so in words. */
+export function StepStepper({ steps, shownStepName, onSelectStep }: StepStepperProps) {
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // Keyboard navigation for roving tabindex (WAI-ARIA tabs)
   const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
     let targetIndex = index;
 
-    if (e.key === "ArrowRight") {
+    if (e.key === "ArrowDown") {
       targetIndex = (index + 1) % steps.length;
-    } else if (e.key === "ArrowLeft") {
+    } else if (e.key === "ArrowUp") {
       targetIndex = (index - 1 + steps.length) % steps.length;
     } else if (e.key === "Home") {
       targetIndex = 0;
@@ -60,63 +54,58 @@ export function StepStepper({
     const targetStep = steps[targetIndex];
     if (targetStep) {
       onSelectStep(targetStep.name);
-      tabRefs.current[targetIndex]?.focus();
+      tabRefs.current[targetIndex]?.focus({ preventScroll: true });
     }
   };
 
   return (
-    <div className="space-y-1.5">
-      <div
-        role="tablist"
-        aria-label="Video steps"
-        className="flex items-stretch gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 no-scrollbar"
-      >
-        {steps.map((step, idx) => {
-          const isSelected = step.name === shownStepName;
-          const look = getStatusLook(step.status);
+    <div role="tablist" aria-label="Video steps" aria-orientation="vertical" className="space-y-0.5">
+      {steps.map((step, idx) => {
+        const isSelected = step.name === shownStepName;
+        const look = getStatusLook(step.status);
+        const needsWords = step.status !== "done" && step.status !== "pending";
 
-          return (
-            <button
-              key={step.name}
-              ref={(el) => {
-                tabRefs.current[idx] = el;
-              }}
-              role="tab"
-              id={`tab-${step.name}`}
-              aria-selected={isSelected}
-              aria-controls={`panel-${step.name}`}
-              tabIndex={isSelected ? 0 : -1}
-              onClick={() => onSelectStep(step.name)}
-              onKeyDown={(e) => handleKeyDown(e, idx)}
-              className={`flex min-w-[108px] flex-1 flex-col items-center gap-1 rounded-xl px-1.5 py-2.5 text-center transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                isSelected ? "bg-indigo-50 ring-1 ring-indigo-200" : "hover:bg-slate-50"
+        return (
+          <button
+            key={step.name}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`tab-${step.name}`}
+            aria-selected={isSelected}
+            aria-controls={`panel-${step.name}`}
+            tabIndex={isSelected || (shownStepName === null && idx === 0) ? 0 : -1}
+            onClick={() => onSelectStep(step.name)}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+              isSelected ? "bg-indigo-50" : "hover:bg-slate-50"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${look.circle}`}
+            >
+              {look.icon ?? idx + 1}
+            </span>
+            <span
+              className={`min-w-0 flex-1 truncate text-sm ${
+                isSelected
+                  ? "font-semibold text-indigo-900"
+                  : step.status === "pending"
+                  ? "text-slate-500"
+                  : "font-medium text-slate-800"
               }`}
             >
-              <span
-                className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${look.circle}`}
-              >
-                {look.icon ?? step.position}
-              </span>
-              <span className="text-xs font-semibold leading-tight text-slate-800">
-                {getPipelineStepLabel(step.name)}
-              </span>
-              <span className={`text-[11px] leading-tight ${look.text}`}>
-                {getStepStatusLabel(step.status)}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {shownStepName !== currentStepName && (
-        <button
-          type="button"
-          onClick={onGoToCurrent}
-          className="px-2 text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer"
-        >
-          ← Back to {getPipelineStepLabel(currentStepName)}
-        </button>
-      )}
+              {getPipelineStepLabel(step.name)}
+            </span>
+            <span className={needsWords ? `shrink-0 text-xs font-semibold ${look.text}` : "sr-only"}>
+              {getStepStatusLabel(step.status)}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
